@@ -321,12 +321,17 @@ async def test_change_password_invalidates_existing_access_and_refresh_tokens(
     test_user: User,
 ):
     """Changing password bumps tokens_valid_after and revokes DB refresh tokens."""
+    # Exercise the production TOTP path rather than any test-only email-code
+    # bypass when obtaining the session used by this security test.
+    import pyotp
+    test_user.totp_secret = pyotp.random_base32()
+    test_user.totp_enabled = True
+    await db_session.commit()
+
     login = await client.post("/api/v1/auth/login", json={"email": test_user.email, "password": "Test1234!"})
     assert login.status_code == 200
     ldata = login.json()
     if ldata.get("two_factor_required"):
-        import pyotp
-
         totp_code = pyotp.TOTP(test_user.totp_secret).now()
         fa = await client.post("/api/v1/auth/login/2fa", json={"temp_token": ldata["temp_token"], "code": totp_code})
         assert fa.status_code == 200

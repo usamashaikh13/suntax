@@ -46,7 +46,7 @@ export default function TermsPage() {
           <h2 className="text-base font-bold text-slate-900">3. Gebühren und Bezahlung</h2>
           <p>
             Die Nutzung der Basisfunktionen bis zur finalen Freigabe ist transparent ausgewiesen. Für die finale Erstellung,
-            den Download der amtlichen Steuererklärungsunterlagen und den Export wird eine einmalige Pauschale von
+            den Download des Steuerdossiers und den Export wird eine einmalige Pauschale von
             <strong> CHF 39.00</strong> (inkl. MwSt.) erhoben. Die Zahlung erfolgt über anerkannte schweizerische Zahlungsanbieter
             (TWINT oder Kreditkarte). {BRAND.name} speichert selbst zu keinem Zeitpunkt Kreditkartendaten.
           </p>

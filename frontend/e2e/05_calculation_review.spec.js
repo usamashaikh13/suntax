@@ -47,7 +47,9 @@ test.describe('Scenario 05: Calculation and Review', () => {
         },
         deductions_data: {
           travel_expenses: 2450,
-          pillar3a_contributions: 7056,
+          // Deliberately over the 2025/2026 employee cap: the engine must
+          // apply the canonical CHF 7'258 rule from rules_2025_2026.json.
+          pillar3a_contributions: 8000,
           health_insurance_premiums: 3600,
         },
         wealth_data: {
@@ -123,8 +125,9 @@ test.describe('Scenario 05: Calculation and Review', () => {
 
     // Check income and deductions rows
     await expect(page.locator('td:has-text("Haupterwerb (Lohn)")')).toBeVisible();
-    await expect(page.locator('td:has-text("Arbeitsweg (Fahrkosten)")')).toBeVisible();
+    await expect(page.locator('td:has-text("Fahrkosten (ÖV)")')).toBeVisible();
     await expect(page.locator('td:has-text("Säule 3a")')).toBeVisible();
+    await expect(page.locator('tr', { hasText: 'Säule 3a' })).toContainText("7'258");
 
     await captureEvidence(page, 'sc05_03_side_by_side_table', 'Canton vs Bund comparison table');
   });
@@ -152,7 +155,7 @@ test.describe('Scenario 05: Calculation and Review', () => {
     await page.waitForTimeout(1000);
 
     // Verify Spenden row now visible in comparison table
-    await expect(page.locator('td:has-text("Gemeinnützige Spenden")')).toBeVisible();
+    await expect(page.locator('td:has-text("Freiwillige Zuwendungen (Spenden)")')).toBeVisible();
 
     await captureEvidence(page, 'sc05_04_recalculation_after_edit', 'Recalculated with updated donations');
   });

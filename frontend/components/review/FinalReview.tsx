@@ -527,7 +527,7 @@ export function FinalReview({
             <div>
               <h4 className="text-sm font-bold text-emerald-950">
                 {taxReturn.status === 'submitted'
-                  ? (isGerman ? 'Steuererklärung beim Kanton eingereicht' : 'Tax return submitted to canton')
+                  ? (isGerman ? 'Übermittlung vorbereitet – Kantonseingang nicht bestätigt' : 'Transmission prepared — canton receipt not confirmed')
                   : (isGerman ? 'Steuerdossier bereit für Download & Postversand' : 'Tax dossier ready for download & postal filing')}
               </h4>
               <p className="text-xs text-emerald-800">

@@ -730,7 +730,19 @@ class Ech0119ExportService:
         # ── REVENUE (Page 2) ──────────────────────────────────────────────────
         revenue = _sub(main_form, "revenue")
         emp_rev = _sub(revenue, "employedMainRevenue")
-        salary_p1 = _num(inc.get("employment_income") or inc.get("gross_salary") or inc.get("salary_p1") or inc.get("total_employment_income") or 0)
+        # Keep the eCH revenue value consistent with the tax engine: when a
+        # Lohnausweis Ziffer 11 value is available, it is the net salary used
+        # for this supported employee flow. Gross values remain a fallback for
+        # older/manual profiles that do not contain a net amount.
+        salary_p1 = _num(
+            inc.get("net_salary")
+            or inc.get("net_employment_income")
+            or inc.get("employment_income")
+            or inc.get("gross_salary")
+            or inc.get("salary_p1")
+            or inc.get("total_employment_income")
+            or 0
+        )
         _sub(emp_rev, "partner1Amount", salary_p1)
         if is_married:
             salary_p2 = _num(inc.get("salary_p2") or pd2.get("salary") or inc.get("employment_income_spouse") or 0)
@@ -1018,8 +1030,29 @@ class Ech0119ExportService:
             tot_gross_rev = _sub(sec_list, "totalGrossRevenue")
             _pair(tot_gross_rev, sec_income, sec_income)
 
-            withholding_tax = Decimal(str(sec_income)) * Decimal("0.35")
-            _sub(sec_list, "withholdingTax", f"{withholding_tax:.2f}")
+            # Withholding tax is not inferable from interest or dividend income.
+            # It is exported only when the taxpayer (or a verified security
+            # statement) supplied an explicit amount.  A 35% assumption would
+            # create a false reclaim claim.
+            reported_withholding_tax = sum(
+                _num(
+                    position.get("withholding_tax")
+                    or position.get("withholding_tax_chf")
+                    or position.get("verrechnungssteuer")
+                    or 0
+                )
+                for position in securities_positions_list
+                if isinstance(position, dict)
+            )
+            if reported_withholding_tax <= 0:
+                reported_withholding_tax = _num(
+                    wealth.get("withholding_tax")
+                    or wealth.get("withholding_tax_chf")
+                    or inputs.get("withholding_tax")
+                    or 0
+                )
+            if reported_withholding_tax > 0:
+                _sub(sec_list, "withholdingTax", f"{reported_withholding_tax:.2f}")
 
         # ── ANNEX: JOB EXPENSES FORM ──────────────────────────────────────────
         if job_expenses_c > 0 or job_expenses_f > 0:

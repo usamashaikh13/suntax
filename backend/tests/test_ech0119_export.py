@@ -87,10 +87,41 @@ def test_ech0119_single_taxpayer_validates_against_official_xsd():
     xml_content = generate_ech_xml(tr, prof, calc)
     assert "xmlns=\"http://www.ech.ch/xmlns/eCH-0119/4\"" in xml_content
     assert "<transactionNumber>SUNTAX-2025-" in xml_content
+    # Securities income alone is not evidence of a 35% withholding-tax claim.
+    assert "<withholdingTax>" not in xml_content
 
     is_valid, errors = validate_ech_xml(xml_content)
     assert is_valid, f"eCH-0119 XSD validation failed: {errors}"
     assert len(errors) == 0
+
+
+def test_ech0119_uses_net_salary_when_gross_and_net_are_present():
+    """The export must match the calculation's Lohnausweis Ziffer 11 salary."""
+    tr = MockModel(
+        id="tr-test-net-salary",
+        canton_code="ZH",
+        municipality_name="Zürich",
+        municipality_code="261",
+        tax_year=2025,
+    )
+    prof = MockModel(
+        personal_data={"first_name": "Test", "last_name": "Person", "civil_status": "ledig", "ahv_number": "7569217076985"},
+        income_data={"gross_salary": 85000, "employment_income": 85000, "net_salary": 74200},
+        deductions_data={},
+        wealth_data={},
+    )
+    calc = MockModel(
+        results={"taxable_income": 74200},
+        calculation_details={
+            "results": {"taxable_income": 74200},
+            "canton_deductions_list": [],
+            "federal_deductions_list": [],
+        },
+    )
+
+    xml_content = generate_ech_xml(tr, prof, calc)
+    assert "<partner1Amount>74200</partner1Amount>" in xml_content
+    assert "<partner1Amount>85000</partner1Amount>" not in xml_content
 
 
 def test_ech0119_married_couple_validates_against_official_xsd():

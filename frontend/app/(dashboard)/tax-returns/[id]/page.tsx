@@ -228,9 +228,16 @@ export default function TaxReturnDetailPage() {
       } catch (calcErr) {
         console.warn('Calculation load error:', calcErr)
       }
-    } catch {
+    } catch (error: unknown) {
       if (!isBackgroundPoll) {
-        setLoadError(true)
+        // A 403/404 is an expected safe response for a missing or another
+        // user's return. Do not mislead the taxpayer by calling it a server
+        // cold start. Reserve the retry state for network and 5xx failures.
+        const response = typeof error === 'object' && error !== null && 'response' in error
+          ? (error as { response?: { status?: number } }).response
+          : undefined
+        const status = response?.status
+        setLoadError(status === undefined || status >= 500)
         toast({
           title: isGerman ? 'Steuererklärung konnte nicht geladen werden' : 'Could not load tax return',
           variant: 'destructive',

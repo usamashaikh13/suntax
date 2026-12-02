@@ -217,8 +217,8 @@ export default function LandingPage() {
   const cantonNote = (() => {
     if (isZH) {
       return isGerman
-        ? `Steuerjahr ${selectedYear} · Dossier bereit zum Ausdrucken & Unterschreiben (Postversand). Elektronische Übermittlung ab 2027.`
-        : `Tax year ${selectedYear} · Dossier ready to print & sign (postal filing). Direct electronic filing available from 2027.`;
+        ? `Steuerjahr ${selectedYear} · Dossier bereit zum Ausdrucken & Unterschreiben (Postversand). Eine direkte elektronische Übermittlung ist erst nach offizieller Freigabe verfügbar.`
+        : `Tax year ${selectedYear} · Dossier ready to print & sign (postal filing). Direct electronic transmission is available only after official approval.`;
     }
     return isGerman
       ? `Bund ${selectedYear} bestätigt. ${activeCanton.name}: Beträge ${selectedYear} als Richtwert · Dossier-Generierung kommt bald.`

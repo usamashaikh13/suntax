@@ -34,12 +34,15 @@ export default function NewTaxReturnPage() {
 
   // Pre-check state (Eligibility: Angestellte/Rentner, keine Quellensteuer, keine Selbstständigkeit, keine Auslandsliegenschaft)
   const [eligibility, setEligibility] = useState({
-    isEmployedOrPensioner: true,
-    isSourceTaxed: false,
-    ownsHomeOrApartment: false,
+    // Do not pre-answer an eligibility question on behalf of the taxpayer.
+    // In particular, a default "No" for property ownership can conceal an
+    // unsupported case. Every answer must be confirmed explicitly.
+    isEmployedOrPensioner: null as boolean | null,
+    isSourceTaxed: null as boolean | null,
+    ownsHomeOrApartment: null as boolean | null,
     ownershipConfirmed: false,
-    hasRentedOrForeignProperty: false,
-    isSelfEmployed: false,
+    hasRentedOrForeignProperty: null as boolean | null,
+    isSelfEmployed: null as boolean | null,
   })
 
   // Start Form fields
@@ -122,12 +125,12 @@ export default function NewTaxReturnPage() {
   const isCantonAvailable = !plzResult || activeAvailability === 'available'
 
   const isEligible =
-    eligibility.isEmployedOrPensioner &&
-    !eligibility.isSourceTaxed &&
+    eligibility.isEmployedOrPensioner === true &&
+    eligibility.isSourceTaxed === false &&
     eligibility.ownershipConfirmed &&
-    !eligibility.ownsHomeOrApartment &&
-    !eligibility.hasRentedOrForeignProperty &&
-    !eligibility.isSelfEmployed
+    eligibility.ownsHomeOrApartment === false &&
+    eligibility.hasRentedOrForeignProperty === false &&
+    eligibility.isSelfEmployed === false
 
   const canCreate = isEligible && isCantonAvailable && plzResult && selectedBfs && !submitting
 

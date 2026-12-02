@@ -5,6 +5,14 @@ import pytest
 from httpx import AsyncClient
 from app.models.user import User
 from app.core.security import create_access_token
+from app.core.config import settings
+
+
+@pytest.fixture(autouse=True)
+def enable_explicit_test_2fa_bypass(monkeypatch):
+    """Keep non-production test codes local to this authentication module."""
+    monkeypatch.setattr(settings, "ENVIRONMENT", "test")
+    monkeypatch.setattr(settings, "ALLOW_TEST_2FA_BYPASS", True)
 
 
 @pytest.mark.asyncio
@@ -39,15 +47,24 @@ async def test_register_invalid_email(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_login_success(client: AsyncClient, test_user):
+    data = await _login_and_get_tokens(client, test_user)
+    assert "access_token" in data
+    assert "refresh_token" in data
+    assert data["token_type"] == "bearer"
+
+
+@pytest.mark.asyncio
+async def test_password_login_always_requires_second_factor(client: AsyncClient, test_user):
+    """A correct password alone must never issue a session token."""
     resp = await client.post("/api/v1/auth/login", json={
         "email": test_user.email,
         "password": "Test1234!",
     })
     assert resp.status_code == 200
     data = resp.json()
-    assert "access_token" in data
-    assert "refresh_token" in data
-    assert data["token_type"] == "bearer"
+    assert data["two_factor_required"] is True
+    assert data["temp_token"]
+    assert data.get("access_token") is None
 
 
 @pytest.mark.asyncio
@@ -81,13 +98,16 @@ async def _login_and_get_tokens(client: AsyncClient, test_user: User) -> dict:
     })
     data = login.json()
     if data.get("two_factor_required"):
-        import pyotp
-        totp = pyotp.TOTP(test_user.totp_secret)
-        code = totp.now()
+        if test_user.totp_secret:
+            import pyotp
+            code = pyotp.TOTP(test_user.totp_secret).now()
+        else:
+            code = "123456"
         fa_resp = await client.post("/api/v1/auth/login/2fa", json={
             "temp_token": data["temp_token"],
             "code": code,
         })
+        assert fa_resp.status_code == 200, fa_resp.text
         return fa_resp.json()
     return data
 

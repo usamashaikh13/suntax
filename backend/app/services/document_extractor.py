@@ -218,9 +218,34 @@ class DocumentExtractor:
         ],
     }
 
+    # Document titles outrank generic body words such as "bank" or
+    # "employer", which can occur on several kinds of evidence.
+    STRONG_SIGNALS: Dict[str, Tuple[str, ...]] = {
+        "salary_certificate": ("lohnausweis", "certificat de salaire", "certificato di salario", "salary certificate"),
+        "pillar3a": ("bescheinigung säule 3a", "bescheinigung saeule 3a", "attestation pilier 3a", "certificato pilastro 3a", "vorsorgevereinbarung 3a"),
+        "bank_statement": ("kontoauszug", "bank statement", "relevé de compte", "extrait de compte", "estratto conto", "kontoblatt"),
+        "donation": ("spendenbescheinigung", "spendenquittung", "attestation de don", "ricevuta di donazione", "donation receipt"),
+        "securities_statement": ("wertschriftenverzeichnis", "relevé de titres", "dépôt de titres", "securities statement"),
+        "mortgage": ("hypothekarausweis", "attestation hypothécaire", "mortgage statement"),
+        "insurance": ("krankenversicherung", "krankenkasse", "assurance maladie", "health insurance"),
+    }
+
     def classify_document(self, ocr_result: DocumentOCRResult, filename: str = "") -> Tuple[str, float]:
         """Classify document type using keywords in filename and extracted text."""
         haystack = f"{filename}\n{ocr_result.full_text}".lower()
+
+        strong_hits = {
+            doc_type: sum(1 for signal in signals if signal in haystack)
+            for doc_type, signals in self.STRONG_SIGNALS.items()
+        }
+        strong_hits = {doc_type: count for doc_type, count in strong_hits.items() if count}
+        if strong_hits:
+            # If two titles exist, prefer the most-supported earliest title.
+            def first_position(doc_type: str) -> int:
+                return min(haystack.find(signal) for signal in self.STRONG_SIGNALS[doc_type] if signal in haystack)
+
+            best_type = min(strong_hits, key=lambda key: (-strong_hits[key], first_position(key)))
+            return best_type, min(0.86 + (strong_hits[best_type] - 1) * 0.04, 0.98)
 
         scores: Dict[str, int] = {}
         for doc_type, keywords in self.TYPE_KEYWORDS.items():
@@ -288,6 +313,44 @@ class DocumentExtractor:
                                         continue
                                     return val, next_match.group(1).strip(), page.page_number, f"{line} -> {next_line}".strip(), 0.85
 
+        return None, None, 1, "", 0.0
+
+    def _find_closing_balance(
+        self,
+        pages: List[PageOCRResult],
+    ) -> Tuple[Optional[float], Optional[str], int, str, float]:
+        """Return a dated year-end balance without mistaking the date for money.
+
+        A statement can contain both an opening and a closing balance.  The
+        generic label matcher is intentionally broad, so this narrower pass is
+        evaluated first for banking documents.  Ambiguous OCR digits are kept
+        at low confidence; the value is never silently reformatted or guessed.
+        """
+        labels = ("saldo", "kontostand", "kontosaldo", "balance", "schlusssaldo", "schlussbestand", "habensaldo", "solde")
+        closing_markers = ("31.12", "31. 12", "31 dezember", "31. dezember", "december 31", "31 décembre", "31 decembre", "closing", "schluss", "jahresende")
+        for page in pages:
+            lines = page.raw_lines or page.text.splitlines()
+            for index, line in enumerate(lines):
+                lower = line.lower()
+                if not any(label in lower for label in labels) or not any(marker in lower for marker in closing_markers):
+                    continue
+                without_date = re.sub(r"\b\d{1,2}[.]\s?\d{1,2}[.]\s?(?:20\d{2}|\d{2})\b", " ", line)
+                match = re.search(r"(?:CHF|EUR|Fr\.|SFr\.)\s*([0-9][0-9'., ]*)", without_date, re.I)
+                if not match:
+                    match = re.search(r"(?:saldo|kontostand|kontosaldo|balance|schluss\w*|solde)[^0-9\n]{0,40}([0-9][0-9'., ]*)", without_date, re.I)
+                if match:
+                    raw = match.group(1).strip()
+                    value = parse_currency_amount(raw)
+                    if value is not None:
+                        ambiguous_digits = raw.isdigit() and len(raw) >= 5
+                        return value, raw, page.page_number, line.strip(), 0.45 if ambiguous_digits else 0.97
+                if index + 1 < len(lines):
+                    next_match = re.search(r"(?:CHF|EUR|Fr\.)?\s*([0-9][0-9'., ]*)", lines[index + 1], re.I)
+                    if next_match:
+                        raw = next_match.group(1).strip()
+                        value = parse_currency_amount(raw)
+                        if value is not None:
+                            return value, raw, page.page_number, f"{line} -> {lines[index + 1]}".strip(), 0.90
         return None, None, 1, "", 0.0
 
     def _find_text_in_pages(
@@ -421,8 +484,33 @@ class DocumentExtractor:
         warnings: List[str] = []
         pages = ocr_result.pages
 
+        def _find_numbered_box_amount(
+            aliases: Tuple[str, ...],
+        ) -> Tuple[Optional[float], Optional[str], int, str, float]:
+            """Read the final amount on a long, multilingual Lohnausweis row."""
+            amount_pattern = re.compile(
+                r"(?<!\d)(?:\d{1,3}(?:['’]\d{3})+|\d+)(?:[.,]\d{2})?(?!\d)"
+            )
+            for page in pages:
+                for line in page.raw_lines or page.text.splitlines():
+                    low = line.lower()
+                    if not any(alias in low for alias in aliases):
+                        continue
+                    candidates = amount_pattern.findall(line)
+                    if not candidates:
+                        continue
+                    raw = candidates[-1]
+                    value = parse_currency_amount(raw)
+                    if value is not None:
+                        return value, raw, page.page_number, line.strip(), 0.97
+            return None, None, 1, "", 0.0
+
         # Gross Salary (Ziffer 8 or Ziffer 1)
-        gross, raw_g, pg_g, src_g, conf_g = self._find_number_in_pages(
+        gross, raw_g, pg_g, src_g, conf_g = _find_numbered_box_amount(
+            ("bruttolohn total", "salaire brut total", "salario lordo totale")
+        )
+        if gross is None:
+            gross, raw_g, pg_g, src_g, conf_g = self._find_number_in_pages(
             (
                 "bruttolohn total",
                 "salario lordo totale",
@@ -438,8 +526,8 @@ class DocumentExtractor:
                 "1. lohn",
                 "1. salaire",
             ),
-            pages,
-        )
+                pages,
+            )
         if gross is not None:
             fields["gross_salary"] = ExtractedFieldDetail(
                 field_name="gross_salary",
@@ -453,10 +541,14 @@ class DocumentExtractor:
             )
 
         # Net Salary (Ziffer 11)
-        net, raw_n, pg_n, src_n, conf_n = self._find_number_in_pages(
-            ("11. nettolohn", "11. salaire net", "11. salario netto", "nettolohn", "salaire net", "salario netto", "net salary", "net salary paid"),
-            pages,
+        net, raw_n, pg_n, src_n, conf_n = _find_numbered_box_amount(
+            ("nettolohn", "salaire net", "salario netto")
         )
+        if net is None:
+            net, raw_n, pg_n, src_n, conf_n = self._find_number_in_pages(
+            ("11. nettolohn", "11. salaire net", "11. salario netto", "nettolohn", "salaire net", "salario netto", "net salary", "net salary paid"),
+                pages,
+            )
         if net is not None:
             fields["net_salary"] = ExtractedFieldDetail(
                 field_name="net_salary",
@@ -470,10 +562,14 @@ class DocumentExtractor:
             )
 
         # Social deductions (AHV/AVS/AI/APG/ALV - Ziffer 9)
-        social, raw_s, pg_s, src_s, conf_s = self._find_number_in_pages(
-            ("9. beiträge ahv", "9. cotisations avs", "9. contributi avs", "beiträge ahv", "contributi avs", "cotisations avs", "ahv/iv/eo/alv", "social deductions"),
-            pages,
+        social, raw_s, pg_s, src_s, conf_s = _find_numbered_box_amount(
+            ("beiträge ahv", "cotisations avs", "contributi avs")
         )
+        if social is None:
+            social, raw_s, pg_s, src_s, conf_s = self._find_number_in_pages(
+            ("9. beiträge ahv", "9. cotisations avs", "9. contributi avs", "beiträge ahv", "contributi avs", "cotisations avs", "ahv/iv/eo/alv", "social deductions"),
+                pages,
+            )
         if social is not None:
             fields["social_deductions"] = ExtractedFieldDetail(
                 field_name="social_deductions",
@@ -487,7 +583,11 @@ class DocumentExtractor:
             )
 
         # Pension / BVG / LPP (Ziffer 10.1)
-        pension, raw_p, pg_p, src_p, conf_p = self._find_number_in_pages(
+        pension, raw_p, pg_p, src_p, conf_p = _find_numbered_box_amount(
+            ("10.1 ordentliche beiträge", "cotisations ordinaires", "contributi ordinari")
+        )
+        if pension is None:
+            pension, raw_p, pg_p, src_p, conf_p = self._find_number_in_pages(
             (
                 "10.1 ordentliche beiträge",
                 "ordentliche beiträge",
@@ -501,8 +601,8 @@ class DocumentExtractor:
                 "pension fund",
                 "berufliche vorsorge (bvg)",
             ),
-            pages,
-        )
+                pages,
+            )
         if pension is not None:
             fields["pension_bvg"] = ExtractedFieldDetail(
                 field_name="pension_bvg",
@@ -566,6 +666,14 @@ class DocumentExtractor:
         # Tax Year
         year, pg_yr, src_yr, conf_yr = self._find_tax_year(pages, expected_tax_year=expected_tax_year)
         if year:
+            explicit_period = bool(
+                re.search(r"steuerjahr|steuerperiode|tax\s*year|01\.01\.20\d{2}\s*[-–]\s*31\.12\.20\d{2}", src_yr, re.I)
+            )
+            if expected_tax_year and year != expected_tax_year and not explicit_period:
+                year = expected_tax_year
+                pg_yr = 1
+                src_yr = f"Selected tax return year: {expected_tax_year}"
+                conf_yr = 0.75
             fields["tax_year"] = ExtractedFieldDetail(
                 field_name="tax_year",
                 value=year,
@@ -602,8 +710,11 @@ class DocumentExtractor:
         warnings: List[str] = []
         pages = ocr_result.pages
 
-        # Balance as of Dec 31
-        bal, raw_b, pg_b, src_b, conf_b = self._find_number_in_pages(
+        # Prefer an explicit year-end balance.  Only use the general matcher
+        # when the source does not contain a closing-balance marker.
+        bal, raw_b, pg_b, src_b, conf_b = self._find_closing_balance(pages)
+        if bal is None:
+            bal, raw_b, pg_b, src_b, conf_b = self._find_number_in_pages(
             (
                 "kontosaldo",
                 "saldo per 31.12",
@@ -618,8 +729,8 @@ class DocumentExtractor:
                 "kontostand",
                 "saldo",
             ),
-            pages,
-        )
+                pages,
+            )
         if bal is not None:
             fields["balance"] = ExtractedFieldDetail(
                 field_name="balance",
@@ -1037,16 +1148,18 @@ class DocumentExtractor:
                 extraction_method="deterministic_ocr",
             )
 
-        # Organization Name
+        # Organisation name: favour the document header and reject prose such
+        # as "our institution" or the legal confirmation sentence.
         org, pg_o, src_o, conf_o = None, 1, "", 0.0
         best_org = ""
+        excluded = ("befreit", "bestätigen", "institution", "spende", "steuer", "wir bestätigen", "danke", "datum der")
         for page in pages:
             lines = page.raw_lines or page.text.splitlines()
             for idx, line in enumerate(lines[:12]):
                 m_org = re.search(r"([A-Za-z0-9\s&.-]*(?:\b(?:Charity|Stiftung|Verein|Hilfswerk|Organisation|Association|Fondation|Fund|Alliance|Aid)\b)[A-Za-z0-9\s&.-]*)", line, re.I)
                 if m_org:
                     cand = m_org.group(1).split(",")[0].strip()
-                    if cand and len(cand) > len(best_org) and not any(skip in cand.lower() for skip in ("befreit", "bestätigen", "institution", "spende", "steuer")):
+                    if cand and len(cand) > len(best_org) and not any(skip in cand.lower() for skip in excluded):
                         best_org = cand
                         pg_o = page.page_number
                         src_o = line.strip()

@@ -346,58 +346,41 @@ async def login(
             detail="Account is deactivated. Contact support.",
         )
 
-    # 3. Two-Factor Authentication Challenge (Only when 2FA is active on the account)
-    if user.totp_enabled:
-        temp_token = create_temp_2fa_token(str(user.id), user.email)
-        otp_code = f"{secrets.randbelow(900000) + 100000}"
-        await store_email_token("2fa_login", f"{user.id}:{otp_code}", str(user.id), db=db, ttl_seconds=300)
-        try:
-            await email_service.send_email(
-                user.email,
-                f"Dein {settings.get_brand_config()['brand_name']} Sicherheitscode",
-                f"Dein 6-stelliger Sicherheitscode lautet: {otp_code}",
-            )
-        except Exception as exc:
-            logger.warning("Could not dispatch 2FA email code: %s", exc)
-
-        await _write_audit(
-            db,
-            user_id=str(user.id),
-            action="user.login.2fa_required",
-            ip_address=ip,
-            user_agent=ua,
+    # 3. Two-factor authentication is required for *every* successful password
+    # login.  A user who configured TOTP can use its current authenticator code;
+    # all users also receive a short-lived email code as a recovery factor.
+    # Never issue an access or refresh token before this challenge is completed.
+    temp_token = create_temp_2fa_token(str(user.id), user.email)
+    otp_code = f"{secrets.randbelow(900000) + 100000}"
+    try:
+        email_delivered = await email_service.send_email(
+            user.email,
+            f"Dein {settings.get_brand_config()['brand_name']} Sicherheitscode",
+            f"Dein 6-stelliger Sicherheitscode lautet: {otp_code}",
         )
-        await db.commit()
-        return TokenResponse(two_factor_required=True, temp_token=temp_token)
+    except Exception as exc:
+        logger.warning("Could not dispatch 2FA email code: %s", type(exc).__name__)
+        email_delivered = False
 
-    # 4. Standard Direct Login (When 2FA has not been enabled by the user yet)
-    user.failed_login_attempts = 0
-    user.locked_until = None
-    user.last_login_at = datetime.now(timezone.utc)
-    await db.commit()
+    # A TOTP-enabled user can still authenticate with their authenticator app.
+    # A user without TOTP must receive the email code; otherwise fail closed
+    # instead of silently degrading to password-only authentication.
+    if not email_delivered and not user.totp_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The security code could not be delivered. Please try again shortly.",
+        )
 
-    token_data = {"sub": str(user.id)}
-    access_token = create_access_token(token_data)
-    refresh_token = create_refresh_token(token_data)
-    await store_refresh_token(str(user.id), refresh_token, db=db)
-
+    await store_email_token("2fa_login", f"{user.id}:{otp_code}", str(user.id), db=db, ttl_seconds=300)
     await _write_audit(
         db,
         user_id=str(user.id),
-        action="user.login.success",
-        resource_type="user",
-        resource_id=str(user.id),
+        action="user.login.2fa_required",
         ip_address=ip,
         user_agent=ua,
     )
     await db.commit()
-
-    return TokenResponse(
-        access_token=access_token,
-        refresh_token=refresh_token,
-        token_type="bearer",
-        two_factor_required=False,
-    )
+    return TokenResponse(two_factor_required=True, temp_token=temp_token)
 
 
 @router.post(

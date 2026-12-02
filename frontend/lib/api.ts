@@ -843,7 +843,8 @@ export const taxEngineApi = {
   },
 
   /**
-   * Exports the tax return as an eCH-0093 XML file.
+   * Exports the tax return as an eCH-0119-format XML file. Export does not
+   * prove filing or acceptance by a canton.
    */
   async exportXml(taxReturnId: string): Promise<Blob> {
     const response = await apiClient.post(`/tax-returns/${taxReturnId}/export/xml`, undefined, {
@@ -853,7 +854,7 @@ export const taxEngineApi = {
   },
 
   /**
-   * Exports the tax return as an official cantonal e-tax dossier ZIP package.
+   * Exports a draft tax dossier ZIP package for the supported filing flow.
    */
   async exportDossier(taxReturnId: string, lang: 'de' | 'en' = 'de'): Promise<Blob> {
     const response = await apiClient.get(`/tax-returns/${taxReturnId}/export/dossier`, {

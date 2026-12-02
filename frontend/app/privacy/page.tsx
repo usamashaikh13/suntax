@@ -43,7 +43,7 @@ export default function PrivacyPage() {
           <p>
             Zweck der Verarbeitung ist ausschliesslich die automatisierte Extraktion, die korrekte steuergesetzliche Berechnung
             nach den Richtlinien der Eidgenössischen Steuerverwaltung (ESTV) und der kantonalen Steuerämter sowie die
-            Bereitstellung der amtlichen Deklarationsdokumente.
+            Bereitstellung von Steuerunterlagen und Exportdateien.
           </p>
 
           <h2 className="text-base font-bold text-slate-900">3. Speicherung und Verschlüsselung</h2>

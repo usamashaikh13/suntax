@@ -15,6 +15,7 @@ import io
 import logging
 import os
 import pathlib
+import re
 import time
 from dataclasses import dataclass, field
 from typing import List, Optional
@@ -138,17 +139,24 @@ class OcrService:
 
         return "+".join(available)
 
-    def _get_tesseract_config(self) -> str:
+    def _get_tesseract_config(self, page_segmentation_mode: Optional[int] = None) -> str:
         parts = ["--oem 1"]
+        if page_segmentation_mode is not None:
+            parts.append(f"--psm {page_segmentation_mode}")
         if self._tessdata_dir:
             parts.append(f'--tessdata-dir "{self._tessdata_dir}"')
         return " ".join(parts)
 
-    def _run_tesseract(self, img: Image.Image, timeout: Optional[float] = None) -> str:
+    def _run_tesseract(
+        self,
+        img: Image.Image,
+        timeout: Optional[float] = None,
+        page_segmentation_mode: Optional[int] = None,
+    ) -> str:
         """Run Tesseract on a PIL Image with configured languages and process timeout."""
         try:
             import pytesseract
-            config = self._get_tesseract_config()
+            config = self._get_tesseract_config(page_segmentation_mode)
             text = pytesseract.image_to_string(
                 img,
                 lang=self._available_languages,
@@ -254,8 +262,9 @@ class OcrService:
                 f"Image size ({w}x{h} = {w*h} pixels) exceeds the maximum allowed limit of {settings.OCR_MAX_IMAGE_PIXELS} pixels."
             )
 
-        # 3. Downscale oversized camera images to optimal OCR resolution (max 1100px for speed & accuracy)
-        max_dim = 1100
+        # 3. Preserve detail in the small numeric cells of Swiss tax forms.
+        # The global pixel limit above still protects against oversized uploads.
+        max_dim = 2400
         if max(w, h) > max_dim:
             scale = max_dim / float(max(w, h))
             new_w, new_h = max(1, int(w * scale)), max(1, int(h * scale))
@@ -434,6 +443,26 @@ class OcrService:
                 remaining_timeout = max(0.5, float(settings.OCR_TIMEOUT_SECONDS) - elapsed)
                 processed_frame = self._preprocess_image(frame.copy(), timeout=remaining_timeout)
                 text = self._run_tesseract(processed_frame, timeout=remaining_timeout)
+                looks_like_salary = bool(
+                    re.search(
+                        r"lohnausweis|certificat\s+de\s+salaire|certificato\s+di\s+salario",
+                        text,
+                        re.I,
+                    )
+                )
+                if looks_like_salary:
+                    fallback_text = self._run_tesseract(
+                        processed_frame,
+                        timeout=remaining_timeout,
+                        page_segmentation_mode=6,
+                    )
+                    markers = ("nettolohn", "bruttolohn", "ahv", "berufliche vorsorge")
+                    primary_score = sum(marker in text.lower() for marker in markers)
+                    fallback_score = sum(marker in fallback_text.lower() for marker in markers)
+                    if fallback_score > primary_score or (
+                        fallback_score == primary_score and len(fallback_text) > len(text) * 1.15
+                    ):
+                        text = fallback_text
                 lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
                 pages_result.append(
                     PageOCRResult(

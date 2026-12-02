@@ -2,9 +2,9 @@
  * Scenario 14: Complete End-to-End Flow in German (DE) and English (EN)
  * Verifies:
  *   - DE flow: PLZ 8952 -> Schlieren (247) -> Year 2026 -> PNG image receipt upload ->
- *     Step 3 questions (0.75/km car, Pillar 3a + catch-up) -> Calculate ->
- *     Step 5 Review -> Step 6 Submit (missing personal data, receipt check, DE PDF export +
- *     e-Tax Dossier ZIP containing converted %PDF- attachment)
+ *     Step 3 questions (0.75/km car and Pillar 3a) -> Calculate ->
+ *     Step 5 Review -> Step 6 paid draft export for postal filing, including
+ *     an e-Tax dossier ZIP containing a converted %PDF- attachment)
  *   - EN flow: Switch UI to EN -> PLZ 8051 -> Dübendorf (191) -> Year 2025 ->
  *     Step 3 EN questions -> Calculate -> Step 5 EN Review -> Step 6 EN Submit & EN PDF export
  */
@@ -19,6 +19,40 @@ const {
   createTestUser,
   setAuthSession,
 } = require('./helpers');
+
+async function answerSupportedEligibility(page, isGerman) {
+  const answers = isGerman
+    ? [
+        ['Bist du angestellt oder Rentner/in?', 'Ja'],
+        ['Übst du eine selbstständige Haupttätigkeit aus?', 'Nein'],
+        ['Besitzt du ein Haus oder eine Wohnung?', 'Nein'],
+        ['Besitzt du vermietete Liegenschaften', 'Nein'],
+        ['Wirst du an der Quelle besteuert', 'Nein'],
+      ]
+    : [
+        ['Are you employed or retired?', 'Yes'],
+        ['Are you primarily self-employed?', 'No'],
+        ['Do you own a house or apartment?', 'No'],
+        ['Do you own rented properties', 'No'],
+        ['Are you taxed at source', 'No'],
+      ];
+  for (const [question, answer] of answers) {
+    const card = page.locator('div.p-3\\.5').filter({ hasText: question });
+    await card.getByRole('button', { name: answer, exact: true }).click();
+  }
+}
+
+async function simulateSandboxPayment(taxReturnId, accessToken) {
+  const payment = await fetch(`${BACKEND_URL}/tax-returns/${taxReturnId}/payment/sandbox-simulate`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ method: 'twint' }),
+  });
+  expect(payment.ok).toBe(true);
+}
 
 test.describe('Scenario 14: Complete User Flow in German and English', () => {
   test('14.1 Complete German (DE) flow from PLZ 8952 (2026) through PNG image upload, questions, calculation, and PDF/Dossier export', async ({ page, context }) => {
@@ -44,6 +78,7 @@ test.describe('Scenario 14: Complete User Flow in German and English', () => {
     await dropdown.selectOption('247');
     await expect(page.locator('div.bg-\\[\\#F0FDF4\\]')).toContainText('Schlieren');
     await expect(page.locator('div.bg-\\[\\#F0FDF4\\]')).toContainText('BFS #247');
+    await answerSupportedEligibility(page, true);
 
     // Create return & navigate to Step 2
     await page.getByRole('button', { name: /Weiter zu Schritt 2/i }).click();
@@ -86,15 +121,14 @@ test.describe('Scenario 14: Complete User Flow in German and English', () => {
       }),
     });
 
-    // Step 3: Questions (ZH 2026: car 0.75/km + Pillar 3a + catch-up)
+    // Step 3: Questions (ZH 2026: car 0.75/km + Pillar 3a)
     await page.goto(`${FRONTEND_URL}/tax-returns/${taxReturnId}?step=questions`);
     await page.waitForLoadState('networkidle');
     await expect(page.getByText('CHF 0.75 / km')).toBeVisible({ timeout: 10000 });
     await page.locator('button:has-text("Auto")').first().click();
     await page.locator('button:has-text("Über 1 Std. Zeitersparnis")').click();
     await page.getByRole('button', { name: /^(Ja|Ja \(Betrag eingeben\))$/i }).first().click();
-    await page.locator('input[placeholder="z. B. 7258"]').fill('7258');
-    await page.getByTestId('pillar3a-catchup-input').fill('2500');
+    await page.locator('input[placeholder="Beitrag in CHF"]').fill('7258');
     await page.getByTestId('health-insurance-input').fill('4100');
     await page.getByRole('button', { name: 'Antworten speichern', exact: true }).first().click();
     await expect(page.getByText('Angaben erfolgreich gespeichert', { exact: true })).toBeVisible({ timeout: 10000 });
@@ -112,23 +146,15 @@ test.describe('Scenario 14: Complete User Flow in German and English', () => {
     await expect(page.getByTestId('so-viel-sparst-du-card')).toBeVisible({ timeout: 10000 });
     await expect(page.getByTestId('so-viel-sparst-du-card')).toContainText(/Dank deinen Abzügen sparst du ca\. CHF/i);
 
-    // Step 6: Submit view (missing personal data warning, receipt check, DE PDF download)
+    // Step 6: The draft is incomplete until personal data and sandbox payment
+    // are present. It must not be exportable as an "official" return.
     await page.goto(`${FRONTEND_URL}/tax-returns/${taxReturnId}?step=submit`);
     await page.waitForLoadState('networkidle');
     await expect(page.getByTestId('missing-personal-data-box')).toBeVisible({ timeout: 10000 });
     await expect(page.getByTestId('receipt-check-card')).toBeVisible();
 
-    const [pdfDownload] = await Promise.all([
-      page.waitForEvent('download'),
-      page.getByRole('button', { name: /Amtliche Steuererklärung als PDF herunterladen/i }).click(),
-    ]);
-    const dePdfPath = await pdfDownload.path();
-    const dePdfText = fs.readFileSync(dePdfPath, 'latin1');
-    expect(dePdfText.startsWith('%PDF-')).toBe(true);
-    expect(dePdfText).toContain('ZH');
-    expect(dePdfText).toContain('2026');
-
-    // Fill missing personal details & verify Dossier ZIP download with PNG converted to %PDF-
+    // Fill missing personal details, calculate again, then use the sandbox-only
+    // payment confirmation to verify the actual paid export gate.
     await fetch(`${BACKEND_URL}/tax-returns/${taxReturnId}/profile`, {
       method: 'PATCH',
       headers: {
@@ -159,6 +185,19 @@ test.describe('Scenario 14: Complete User Flow in German and English', () => {
       headers: { Authorization: `Bearer ${user.accessToken}` },
     });
     expect(recalcRes.ok).toBe(true);
+    await simulateSandboxPayment(taxReturnId, user.accessToken);
+
+    await page.reload();
+    await expect(page.getByText('Einreichung per Postversand')).toBeVisible({ timeout: 10000 });
+    const [pdfDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Dossier als PDF herunterladen', exact: true }).click(),
+    ]);
+    const dePdfPath = await pdfDownload.path();
+    const dePdfText = fs.readFileSync(dePdfPath, 'latin1');
+    expect(dePdfText.startsWith('%PDF-')).toBe(true);
+    expect(dePdfText).toContain('ZH');
+    expect(dePdfText).toContain('2026');
 
     const dossierRes = await fetch(`${BACKEND_URL}/tax-returns/${taxReturnId}/export/dossier?lang=de`, {
       headers: { Authorization: `Bearer ${user.accessToken}` },
@@ -182,7 +221,7 @@ test.describe('Scenario 14: Complete User Flow in German and English', () => {
     await page.goto(`${FRONTEND_URL}/`);
     await page.waitForLoadState('networkidle');
     await page.locator('button:has-text("EN")').first().click();
-    await expect(page.locator('h1').first()).toContainText('Tax Return', { timeout: 10000 });
+    await expect(page.locator('h1').first()).toContainText('Your Swiss tax return', { timeout: 10000 });
 
     // Step 1 in English: PLZ 8051 -> Dübendorf (191), Year 2025
     await page.goto(`${FRONTEND_URL}/tax-returns/new`);
@@ -194,6 +233,7 @@ test.describe('Scenario 14: Complete User Flow in German and English', () => {
     await dropdown.selectOption('191');
     await expect(page.locator('div.bg-\\[\\#F0FDF4\\]')).toContainText('Dübendorf');
     await expect(page.locator('div.bg-\\[\\#F0FDF4\\]')).toContainText('BFS #191');
+    await answerSupportedEligibility(page, false);
 
     await page.getByRole('button', { name: /Continue to Step 2/i }).click();
     await page.waitForURL(/\/tax-returns\/(?!new)[^/?]+/, { timeout: 15000 });
@@ -246,7 +286,7 @@ test.describe('Scenario 14: Complete User Flow in German and English', () => {
     await page.waitForLoadState('networkidle');
     await page.locator('button:has-text("Public Transit")').first().click();
     await page.getByRole('button', { name: /Yes \(Enter amount\)|Ja \(Betrag eingeben\)/i }).click();
-    await page.locator('input[placeholder*="7258"]').first().fill('7258');
+    await page.locator('input[placeholder="Amount in CHF"]').fill('7258');
     await page.getByTestId('health-insurance-input').fill('3900');
     await page.getByRole('button', { name: /Save answers/i }).first().click();
     await expect(page.getByText(/saved successfully/i).first()).toBeVisible({ timeout: 10000 });
@@ -262,16 +302,17 @@ test.describe('Scenario 14: Complete User Flow in German and English', () => {
     await page.waitForLoadState('networkidle');
     await expect(page.getByTestId('so-viel-sparst-du-card')).toBeVisible({ timeout: 10000 });
 
-    // Step 6 in English + English PDF Download (must send ?lang=en)
+    // Step 6 in English + English draft PDF download after sandbox payment.
+    await simulateSandboxPayment(taxReturnId, user.accessToken);
     await page.goto(`${FRONTEND_URL}/tax-returns/${taxReturnId}?step=submit`);
     await page.waitForLoadState('networkidle');
-    await expect(page.locator('text=Postal Filing Procedure (Official Swiss Method)')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('text=Postal filing')).toBeVisible({ timeout: 10000 });
     await expect(page.getByTestId('receipt-check-card')).toBeVisible();
 
     const [pdfRequest, pdfDownload] = await Promise.all([
       page.waitForRequest((req) => req.url().includes('/export/pdf') && req.url().includes('lang=en')),
       page.waitForEvent('download'),
-      page.getByRole('button', { name: /Download official tax return PDF/i }).click(),
+      page.getByRole('button', { name: 'Download dossier PDF', exact: true }).click(),
     ]);
     expect(pdfRequest.url()).toContain('lang=en');
     const enPdfPath = await pdfDownload.path();

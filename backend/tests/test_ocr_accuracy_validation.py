@@ -8,6 +8,8 @@ Tests real-world Swiss tax documents across German, French, and bilingual format
 """
 import pytest
 from app.api.v1.documents import _local_extract, _parse_currency_amount
+from app.services.document_extractor import document_extractor
+from app.services.ocr_service import DocumentOCRResult, PageOCRResult
 
 def test_currency_amount_parsing_variations():
     """Verify Swiss, European, and Anglo-Saxon currency representations parse reliably."""
@@ -111,6 +113,31 @@ def test_bank_statement_with_withholding_tax():
     assert doc_type == "bank_statement"
     assert extracted.get("balance") == 42350.80
     assert extracted.get("interest_earned") in (420.0, 273.0)
+
+
+def test_bank_closing_balance_and_donation_header_are_not_confused_with_dates_or_prose():
+    """Closing balances and charity names must survive common OCR layout noise."""
+    bank_ocr = DocumentOCRResult(
+        full_text="UBS Switzerland AG\nKontosaldo per 31.12.2025 CHF 1'811.28\nSollzinsen CHF 8.35",
+        pages=[PageOCRResult(1, "UBS Switzerland AG\nKontosaldo per 31.12.2025 CHF 1'811.28\nSollzinsen CHF 8.35")],
+        page_count=1,
+        is_empty=False,
+        ocr_engine="test",
+    )
+    bank = document_extractor.process_document(bank_ocr, "bank.jpg", 2025, "bank_statement")
+    assert bank.fields["balance"].value == 1811.28
+    assert bank.fields["interest_debt"].value == 8.35
+
+    donation_ocr = DocumentOCRResult(
+        full_text="Swiss Barakah Charity\nSpendenbescheinigung\nUnsere Institution ist von der Steuer befreit.\nBetrag der Spende: CHF 20.70",
+        pages=[PageOCRResult(1, "Swiss Barakah Charity\nSpendenbescheinigung\nUnsere Institution ist von der Steuer befreit.\nBetrag der Spende: CHF 20.70")],
+        page_count=1,
+        is_empty=False,
+        ocr_engine="test",
+    )
+    donation = document_extractor.process_document(donation_ocr, "donation.jpg", 2025, "donation")
+    assert donation.fields["organisation_name"].value == "Swiss Barakah Charity"
+    assert donation.fields["amount"].value == 20.70
 
 
 def test_pillar_3a_certificate():

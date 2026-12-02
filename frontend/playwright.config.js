@@ -6,7 +6,7 @@ module.exports = defineConfig({
   retries: 0,
   workers: 1, // run sequentially for predictable E2E state
   use: {
-    baseURL: 'http://localhost:3000',
+    baseURL: process.env.FRONTEND_URL || 'http://localhost:3000',
     channel: 'chrome',
     headless: true,
     screenshot: 'only-on-failure',

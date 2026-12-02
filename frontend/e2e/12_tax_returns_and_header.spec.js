@@ -167,7 +167,7 @@ test.describe('12: SunTax UI Redesign, Bilingual & Header Verification', () => {
 
     // Verify German Headings & Subtitles
     await expect(page.getByRole('heading', { name: 'Meine Steuererklärungen' })).toBeVisible();
-    await expect(page.getByText('Verwalte deine Steuererklärungen für alle 26 Schweizer Kantone.')).toBeVisible();
+    await expect(page.getByText('Verwalte deine Zürcher Steuererklärungen.')).toBeVisible();
 
     // Verify German Filter Pills
     await expect(page.getByRole('button', { name: /^Alle/ })).toBeVisible();
@@ -198,7 +198,7 @@ test.describe('12: SunTax UI Redesign, Bilingual & Header Verification', () => {
 
     // Verify English Headings & Subtitles
     await expect(page.getByRole('heading', { name: 'My Tax Declarations' })).toBeVisible();
-    await expect(page.getByText('Manage your tax declarations across all 26 Swiss cantons.')).toBeVisible();
+    await expect(page.getByText('Manage your Zurich tax declarations.')).toBeVisible();
 
     // Verify English Filter Pills
     await expect(page.getByRole('button', { name: /^All/ })).toBeVisible();

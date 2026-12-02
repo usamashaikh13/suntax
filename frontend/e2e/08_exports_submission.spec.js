@@ -1,8 +1,9 @@
 /**
  * Scenario 08: PDF and Data Exports
- * Tests official PDF generation & inspection (magic bytes %PDF-, size > 1KB,
- * entered data), eCH-0119 XML export evaluation, and cantonal direct submission
- * guard enforcing the official paper filing workflow.
+ * Tests the paid-export gate, dossier PDF generation & inspection (magic bytes
+ * %PDF-, size > 1KB, entered data), eCH-0119 XML generation, and the cantonal
+ * direct-submission guard. The dossier must never be represented as an official
+ * cantonal form or a confirmed government submission.
  */
 const { test, expect } = require('@playwright/test');
 const {
@@ -58,13 +59,43 @@ test.describe('Scenario 08: PDF and Data Exports', () => {
     });
 
     // Run calculation
-    await fetch(`${BACKEND_URL}/tax-returns/${taxReturn.id}/calculate`, {
+    const calculation = await fetch(`${BACKEND_URL}/tax-returns/${taxReturn.id}/calculate`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${user.accessToken}` },
     });
+    if (!calculation.ok) throw new Error(`Calculation failed: ${calculation.status}`);
   });
 
-  test('8.1 PDF Export API: magic bytes %PDF-, size > 1KB, and content inspection', async () => {
+  test('8.1 PDF/XML exports are blocked until payment is confirmed', async () => {
+    const res = await fetch(`${BACKEND_URL}/tax-returns/${taxReturn.id}/export/pdf`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${user.accessToken}`,
+      },
+    });
+
+    expect(res.status).toBe(402);
+
+    const xmlRes = await fetch(`${BACKEND_URL}/tax-returns/${taxReturn.id}/export/xml`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${user.accessToken}` },
+    });
+    expect(xmlRes.status).toBe(402);
+
+    // Test environments use an explicit provider simulation only. This route
+    // is prohibited in production and therefore cannot create a real payment.
+    const payment = await fetch(`${BACKEND_URL}/tax-returns/${taxReturn.id}/payment/sandbox-simulate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${user.accessToken}`,
+      },
+      body: JSON.stringify({ method: 'twint' }),
+    });
+    expect(payment.ok).toBe(true);
+  });
+
+  test('8.2 PDF Export API after sandbox payment: magic bytes %PDF-, size > 1KB, and content inspection', async () => {
     const res = await fetch(`${BACKEND_URL}/tax-returns/${taxReturn.id}/export/pdf`, {
       method: 'POST',
       headers: {
@@ -91,19 +122,19 @@ test.describe('Scenario 08: PDF and Data Exports', () => {
     expect(rawContent).toContain('2025');
   });
 
-  test('8.2 Browser UI PDF Download button and filing guide display', async ({ page, context }) => {
+  test('8.3 Browser UI dossier download and postal filing guidance', async ({ page, context }) => {
     await setAuthSession(context, user);
     await page.goto(`${FRONTEND_URL}/tax-returns/${taxReturn.id}?step=submit`);
     await page.waitForLoadState('networkidle');
 
     // Verify paper filing guide
-    await expect(page.locator('text=Filing per Postversand (Offizielles Schweizer Verfahren)')).toBeVisible();
+    await expect(page.locator('text=Einreichung per Postversand')).toBeVisible();
     await expect(page.locator('text=1. PDF herunterladen')).toBeVisible();
     await expect(page.locator('text=2. Unterschreiben')).toBeVisible();
     await expect(page.locator('text=3. Per Post absenden')).toBeVisible();
 
     // Verify PDF download button
-    const pdfBtn = page.locator('button:has-text("Amtliche Steuererklärung als PDF herunterladen")');
+    const pdfBtn = page.locator('button:has-text("Dossier als PDF herunterladen")');
     await expect(pdfBtn).toBeVisible();
 
     // Intercept download
@@ -111,11 +142,11 @@ test.describe('Scenario 08: PDF and Data Exports', () => {
     await pdfBtn.click();
     const download = await downloadPromise;
 
-    expect(download.suggestedFilename()).toContain('Steuererklaerung.pdf');
+    expect(download.suggestedFilename()).toMatch(/\.pdf$/i);
     await captureEvidence(page, 'sc08_01_pdf_download_ui', 'PDF download button and filing guide');
   });
 
-  test('8.3 eCH-0119 XML export verification: valid XML structure and official standard compliance', async () => {
+  test('8.4 eCH-0119 XML export verification: valid XML structure', async () => {
     const res = await fetch(`${BACKEND_URL}/tax-returns/${taxReturn.id}/export/xml`, {
       method: 'POST',
       headers: {
@@ -123,7 +154,6 @@ test.describe('Scenario 08: PDF and Data Exports', () => {
       },
     });
 
-    // Verification of fixed BUG-BE-02: Must succeed with HTTP 200 OK
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('xml');
 
@@ -147,7 +177,7 @@ test.describe('Scenario 08: PDF and Data Exports', () => {
     expect(xmlText).toContain('<firstName>Sabine</firstName>');
   });
 
-  test('8.4 Cantonal direct submission guard: Third-party electronic submission blocked', async ({ page, context }) => {
+  test('8.5 Cantonal direct submission guard: no unsupported filing claim', async ({ page, context }) => {
     await setAuthSession(context, user);
     await page.goto(`${FRONTEND_URL}/tax-returns/${taxReturn.id}?step=submit`);
     await page.waitForLoadState('networkidle');
@@ -156,9 +186,9 @@ test.describe('Scenario 08: PDF and Data Exports', () => {
     const fakeSubmitBtn = page.locator('button:has-text("Direkt ans Steueramt übermitteln")');
     await expect(fakeSubmitBtn).toHaveCount(0);
 
-    // Verify explanation that electronic third-party filing is not yet open for private providers
+    // State the actual staging boundary; do not suggest a successful transfer.
     await expect(
-      page.locator('text=Das elektronische Filing für Drittanbieter wird im Kanton Zürich aktuell schrittweise eingeführt')
+      page.locator('text=Eine direkte elektronische Übermittlung an das Zürcher Steueramt ist in dieser Staging-Umgebung nicht verfügbar')
     ).toBeVisible();
 
     await captureEvidence(page, 'sc08_02_cantonal_submission_blocked', 'No simulated direct filing controls');

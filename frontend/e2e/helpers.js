@@ -83,10 +83,12 @@ async function createTestUser(prefix = 'tester') {
  */
 async function setAuthSession(context, tokens) {
   if (tokens.accessToken) {
-    const domain = new URL(FRONTEND_URL).hostname;
     await context.addCookies([
-      { name: 'suntax_access_token', value: tokens.accessToken, domain, path: '/' },
-      { name: 'suntax_refresh_token', value: tokens.refreshToken || '', domain, path: '/' },
+      // URL form keeps cookies host-only. It works for localhost, 127.0.0.1,
+      // and deployed hosts; a Domain attribute is rejected/ignored by some
+      // browsers when the host is an IP address.
+      { name: 'suntax_access_token', value: tokens.accessToken, url: FRONTEND_URL },
+      { name: 'suntax_refresh_token', value: tokens.refreshToken || '', url: FRONTEND_URL },
     ]);
   }
 }

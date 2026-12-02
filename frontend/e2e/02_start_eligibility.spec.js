@@ -6,6 +6,20 @@ const {
   createTestTaxReturn,
 } = require('./helpers');
 
+async function answerSupportedEligibility(page) {
+  const answers = [
+    ['Bist du angestellt oder Rentner/in?', 'Ja'],
+    ['Übst du eine selbstständige Haupttätigkeit aus?', 'Nein'],
+    ['Besitzt du ein Haus oder eine Wohnung?', 'Nein'],
+    ['Besitzt du vermietete Liegenschaften', 'Nein'],
+    ['Wirst du an der Quelle besteuert', 'Nein'],
+  ];
+  for (const [question, answer] of answers) {
+    const card = page.locator('div.p-3\\.5').filter({ hasText: question });
+    await card.getByRole('button', { name: answer, exact: true }).click();
+  }
+}
+
 test.describe('Scenario 2: Start and Eligibility', () => {
   let user;
 
@@ -115,6 +129,8 @@ test.describe('Scenario 2: Start and Eligibility', () => {
     await page.waitForTimeout(1000);
 
     const proceedBtn = page.getByRole('button', { name: /Weiter zu Schritt 2/i });
+    await expect(proceedBtn).toBeDisabled();
+    await answerSupportedEligibility(page);
     await expect(proceedBtn).toBeEnabled();
     await proceedBtn.click();
 

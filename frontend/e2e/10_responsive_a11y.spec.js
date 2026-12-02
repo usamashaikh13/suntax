@@ -23,14 +23,14 @@ test.describe('Scenario 10: Responsive Layout, Visual Polish, and Accessibility'
     taxReturn = await createTestTaxReturn(user.accessToken, 'ZH', 2025, '261', 'Zürich');
   });
 
-  test('10.1 Multi-device responsive layout without horizontal overflow', async ({ page }) => {
+  test('10.1 Multi-device responsive layout without horizontal overflow', async ({ page, context }) => {
     const viewports = [
       { name: 'Desktop (1440x900)', width: 1440, height: 900 },
       { name: 'Tablet (768x1024)', width: 768, height: 1024 },
       { name: 'Mobile (375x667)', width: 375, height: 667 },
     ];
 
-    await setAuthSession(page, user.accessToken, user.id);
+    await setAuthSession(context, user);
 
     for (const vp of viewports) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
@@ -57,7 +57,7 @@ test.describe('Scenario 10: Responsive Layout, Visual Polish, and Accessibility'
     await page.waitForLoadState('networkidle');
 
     // Primary CTA buttons and form controls should have height >= 40px
-    const submitBtn = page.getByRole('button', { name: /Anmelden/i });
+    const submitBtn = page.getByRole('button', { name: /Einloggen/i });
     await expect(submitBtn).toBeVisible();
 
     const box = await submitBtn.boundingBox();
@@ -78,7 +78,7 @@ test.describe('Scenario 10: Responsive Layout, Visual Polish, and Accessibility'
     await page.goto(`${FRONTEND_URL}/login`);
     await page.waitForLoadState('networkidle');
 
-    const submitBtn = page.getByRole('button', { name: /Anmelden/i });
+    const submitBtn = page.getByRole('button', { name: /Einloggen/i });
     const bgColor = await submitBtn.evaluate((el) => {
       return window.getComputedStyle(el).backgroundColor;
     });
@@ -97,8 +97,8 @@ test.describe('Scenario 10: Responsive Layout, Visual Polish, and Accessibility'
     await captureEvidence(page, 'sc10_03_brand_theme');
   });
 
-  test('10.4 Swiss German copy and informal "du" tone verification', async ({ page }) => {
-    await setAuthSession(page, user.accessToken, user.id);
+  test('10.4 Swiss German copy and informal "du" tone verification', async ({ page, context }) => {
+    await setAuthSession(context, user);
     await page.goto(`${FRONTEND_URL}/tax-returns/${taxReturn.id}`);
     await page.waitForLoadState('networkidle');
 
@@ -114,7 +114,7 @@ test.describe('Scenario 10: Responsive Layout, Visual Polish, and Accessibility'
 
     // Verify informal German address ("dein", "deine", "du") instead of formal "Ihr", "Ihre"
     // Check wizard headings / descriptions
-    const hasInformalTone = /dein|deine|du\b/i.test(pageText);
+    const hasInformalTone = /dein\w*|du\b/i.test(pageText);
     expect(hasInformalTone).toBe(true);
 
     await captureEvidence(page, 'sc10_04_swiss_german_copy');

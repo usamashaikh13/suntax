@@ -30,6 +30,10 @@ async def test_m1_01_refresh_token_revocation_and_rotation(
     """M1-01: Verify active token store, atomic rotation, and replay prevention."""
     import pyotp
 
+    test_user.totp_secret = pyotp.random_base32()
+    test_user.totp_enabled = True
+    await db_session.commit()
+
     # 1. Login + complete mandatory 2FA challenge
     login_resp = await client.post(
         "/api/v1/auth/login",

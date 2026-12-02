@@ -31,10 +31,10 @@ test.describe('Scenario 11: Language Toggle & Bilingual Verification (DE / EN)',
     await enButton.click();
 
     // Verify immediate switch to English without full page reload
-    await expect(page.locator('h1').first()).toContainText('Tax Return');
+    await expect(page.locator('h1').first()).toContainText('Swiss tax return');
     await expect(page.locator('text=What applies in your canton?').first()).toBeVisible();
-    await expect(page.locator('text=Flat fee CHF 39').first()).toBeVisible();
-    await expect(page.locator('text=All 26 cantons').first()).toBeVisible();
+    await expect(page.locator('text=Fixed price CHF 39').first()).toBeVisible();
+    // Availability is canton/year dependent; the UI must not promise all 26.
 
     // Capture English landing screenshot
     await captureEvidence(page, 'sc11_02_landing_en', 'Landing page after switching to English');
@@ -42,7 +42,7 @@ test.describe('Scenario 11: Language Toggle & Bilingual Verification (DE / EN)',
     // Check persistence: reload page and verify English remains active
     await page.reload();
     await page.waitForLoadState('networkidle');
-    await expect(page.locator('h1').first()).toContainText('Tax Return');
+    await expect(page.locator('h1').first()).toContainText('Swiss tax return');
     await expect(page.locator('text=What applies in your canton?').first()).toBeVisible();
 
     // Toggle back to German
@@ -57,7 +57,7 @@ test.describe('Scenario 11: Language Toggle & Bilingual Verification (DE / EN)',
     await page.waitForLoadState('networkidle');
 
     // Verify initial German login form
-    await expect(page.locator('text=Anmelden').first()).toBeVisible();
+    await expect(page.locator('text=Login').first()).toBeVisible();
     await expect(page.locator('text=Registrieren').first()).toBeVisible();
 
     // Type input values into form fields
@@ -70,7 +70,7 @@ test.describe('Scenario 11: Language Toggle & Bilingual Verification (DE / EN)',
 
     // Verify English tabs and buttons
     await expect(page.locator('text=Log In').first()).toBeVisible();
-    await expect(page.locator('text=Sign Up').first()).toBeVisible();
+    await expect(page.locator('text=Register').first()).toBeVisible();
 
     // Verify typed input was preserved!
     await expect(emailField).toHaveValue('test_input_preserve@suntax-synthetic.ch');
