@@ -114,7 +114,11 @@ class TokenResponse(BaseModel):
     refresh_token: Optional[str] = None
     token_type: str = "bearer"
     two_factor_required: bool = False
+    # A first-time user must pair an authenticator before a normal session is
+    # issued.  The short-lived `temp_token` authorizes only that pairing step.
+    two_factor_enrollment_required: bool = False
     temp_token: Optional[str] = None
+    two_factor_setup_secret: Optional[str] = None
 
 
 class TwoFactorSetupResponse(BaseModel):

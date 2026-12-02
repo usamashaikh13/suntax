@@ -45,7 +45,9 @@ export default function LoginPage() {
   const { t, isGerman } = useTranslation();
   const [showPassword, setShowPassword] = useState(false);
   const [is2faStep, setIs2faStep] = useState(false);
+  const [is2faEnrollment, setIs2faEnrollment] = useState(false);
   const [tempToken, setTempToken] = useState<string | null>(null);
+  const [setupSecret, setSetupSecret] = useState<string | null>(null);
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [submitting2fa, setSubmitting2fa] = useState(false);
 
@@ -60,12 +62,18 @@ export default function LoginPage() {
   const onSubmit = async (data: LoginForm) => {
     try {
       const response = await api.auth.login(data);
-      if (response.two_factor_required && response.temp_token) {
+      if ((response.two_factor_required || response.two_factor_enrollment_required) && response.temp_token) {
         setTempToken(response.temp_token);
+        setIs2faEnrollment(Boolean(response.two_factor_enrollment_required));
+        setSetupSecret(response.two_factor_setup_secret || null);
         setIs2faStep(true);
         toast({
-          title: t('auth.twoFactorTitle'),
-          description: t('auth.twoFactorSub'),
+          title: response.two_factor_enrollment_required
+            ? (isGerman ? 'Authenticator einrichten' : 'Set up your authenticator')
+            : t('auth.twoFactorTitle'),
+          description: response.two_factor_enrollment_required
+            ? (isGerman ? 'Richte zuerst die Zwei-Faktor-Authentifizierung ein.' : 'Set up two-factor authentication to finish signing in.')
+            : t('auth.twoFactorSub'),
         });
         return;
       }
@@ -120,16 +128,34 @@ export default function LoginPage() {
               <span className="text-xs font-bold uppercase tracking-wider">{t('auth.twoFactorSecurityBadge')}</span>
             </div>
             <h2 className="text-[28px] font-bold text-[#0A0A0A] tracking-tight leading-tight">
-              {t('auth.twoFactorTitle')}
+              {is2faEnrollment
+                ? (isGerman ? 'Authenticator einrichten' : 'Set up your authenticator')
+                : t('auth.twoFactorTitle')}
             </h2>
             <p className="mt-1.5 text-[#666666] text-[15px] leading-relaxed">
-              {t('auth.twoFactorSub')}
+              {is2faEnrollment
+                ? (isGerman
+                  ? 'Füge diesen Schlüssel in deiner Authenticator-App hinzu und bestätige den aktuellen Code.'
+                  : 'Add this key to your authenticator app, then confirm its current code.')
+                : t('auth.twoFactorSub')}
             </p>
 
             <form onSubmit={handle2faSubmit} className="mt-7 space-y-5">
+              {is2faEnrollment && setupSecret && (
+                <div className="rounded-xl border border-[#D7E7DD] bg-[#F4FBF6] p-4">
+                  <p className="text-xs font-semibold text-[#145C3C]">
+                    {isGerman ? 'Authenticator-Schlüssel' : 'Authenticator setup key'}
+                  </p>
+                  <code className="mt-2 block break-all select-all rounded-lg bg-white px-3 py-2 font-mono text-sm tracking-wide text-[#0A0A0A]">
+                    {setupSecret}
+                  </code>
+                </div>
+              )}
               <div>
                 <label htmlFor="twoFactorCode" className="block text-xs font-semibold text-[#0A0A0A] mb-2 text-center">
-                  {t('auth.twoFactorLabel')}
+                  {is2faEnrollment
+                    ? (isGerman ? 'Code aus deiner Authenticator-App' : 'Code from your authenticator app')
+                    : t('auth.twoFactorLabel')}
                 </label>
                 <input
                   id="twoFactorCode"
@@ -162,7 +188,9 @@ export default function LoginPage() {
                 type="button"
                 onClick={() => {
                   setIs2faStep(false);
+                  setIs2faEnrollment(false);
                   setTempToken(null);
+                  setSetupSecret(null);
                   setTwoFactorCode('');
                 }}
                 className="w-full text-center text-xs text-[#666666] hover:text-[#0A0A0A] font-medium flex items-center justify-center gap-1.5 pt-1"

@@ -417,7 +417,9 @@ export interface LoginResponse {
   expires_in?: number;
   user?: User;
   two_factor_required?: boolean;
+  two_factor_enrollment_required?: boolean;
   temp_token?: string;
+  two_factor_setup_secret?: string;
 }
 
 export interface RegisterRequest {

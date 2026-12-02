@@ -346,11 +346,30 @@ async def login(
             detail="Account is deactivated. Contact support.",
         )
 
-    # 3. Two-factor authentication is required for *every* successful password
-    # login.  A user who configured TOTP can use its current authenticator code;
-    # all users also receive a short-lived email code as a recovery factor.
-    # Never issue an access or refresh token before this challenge is completed.
+    # 3. Two-factor authentication is required for every successful password
+    # login.  Before it is enabled, bootstrap the user's authenticator with a
+    # short-lived challenge.  This avoids making a first login depend on an
+    # email provider while still never issuing a normal session password-only.
     temp_token = create_temp_2fa_token(str(user.id), user.email)
+    if not user.totp_enabled:
+        if not user.totp_secret:
+            user.totp_secret = generate_totp_secret()
+        await _write_audit(
+            db,
+            user_id=str(user.id),
+            action="user.login.2fa_enrollment_required",
+            ip_address=ip,
+            user_agent=ua,
+        )
+        await db.commit()
+        return TokenResponse(
+            two_factor_enrollment_required=True,
+            temp_token=temp_token,
+            two_factor_setup_secret=user.totp_secret,
+        )
+
+    # Established users can use their authenticator.  An email code is an
+    # optional recovery factor when an email provider is configured.
     otp_code = f"{secrets.randbelow(900000) + 100000}"
     try:
         email_delivered = await email_service.send_email(
@@ -362,16 +381,8 @@ async def login(
         logger.warning("Could not dispatch 2FA email code: %s", type(exc).__name__)
         email_delivered = False
 
-    # A TOTP-enabled user can still authenticate with their authenticator app.
-    # A user without TOTP must receive the email code; otherwise fail closed
-    # instead of silently degrading to password-only authentication.
-    if not email_delivered and not user.totp_enabled:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="The security code could not be delivered. Please try again shortly.",
-        )
-
-    await store_email_token("2fa_login", f"{user.id}:{otp_code}", str(user.id), db=db, ttl_seconds=300)
+    if email_delivered:
+        await store_email_token("2fa_login", f"{user.id}:{otp_code}", str(user.id), db=db, ttl_seconds=300)
     await _write_audit(
         db,
         user_id=str(user.id),
@@ -448,6 +459,11 @@ async def login_2fa(
         )
 
     # 2FA Success: reset counters and update last_login_at
+    newly_enrolled = not user.totp_enabled
+    if newly_enrolled:
+        # A valid TOTP code during the bootstrap challenge is the user's proof
+        # that the authenticator was paired successfully.
+        user.totp_enabled = True
     user.failed_login_attempts = 0
     user.locked_until = None
     user.last_login_at = datetime.now(timezone.utc)
@@ -461,7 +477,7 @@ async def login_2fa(
     await _write_audit(
         db,
         user_id=str(user.id),
-        action="user.login.2fa_success",
+        action="user.login.2fa_enrollment_success" if newly_enrolled else "user.login.2fa_success",
         resource_type="user",
         resource_id=str(user.id),
         ip_address=ip,

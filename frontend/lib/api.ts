@@ -151,7 +151,7 @@ export const authApi = {
    */
   async login(data: LoginRequest): Promise<LoginResponse> {
     const response = await apiClient.post<LoginResponse>('/auth/login', data, { timeout: 120_000 });
-    if (response.data.two_factor_required) {
+    if (response.data.two_factor_required || response.data.two_factor_enrollment_required) {
       return response.data;
     }
     const { access_token, refresh_token } = response.data;

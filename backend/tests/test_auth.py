@@ -54,16 +54,17 @@ async def test_login_success(client: AsyncClient, test_user):
 
 
 @pytest.mark.asyncio
-async def test_password_login_always_requires_second_factor(client: AsyncClient, test_user):
-    """A correct password alone must never issue a session token."""
+async def test_password_login_requires_authenticator_enrollment_before_session(client: AsyncClient, test_user):
+    """A new account gets a pairing challenge, never a password-only session."""
     resp = await client.post("/api/v1/auth/login", json={
         "email": test_user.email,
         "password": "Test1234!",
     })
     assert resp.status_code == 200
     data = resp.json()
-    assert data["two_factor_required"] is True
+    assert data["two_factor_enrollment_required"] is True
     assert data["temp_token"]
+    assert data["two_factor_setup_secret"]
     assert data.get("access_token") is None
 
 
@@ -97,7 +98,7 @@ async def _login_and_get_tokens(client: AsyncClient, test_user: User) -> dict:
         "password": "Test1234!",
     })
     data = login.json()
-    if data.get("two_factor_required"):
+    if data.get("two_factor_required") or data.get("two_factor_enrollment_required"):
         if test_user.totp_secret:
             import pyotp
             code = pyotp.TOTP(test_user.totp_secret).now()
