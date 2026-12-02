@@ -46,9 +46,13 @@ export function LiveTaxCounter({
 
   useEffect(() => {
     if (!taxReturnId) return
+    let cancelled = false
     api.taxReturns
       .getTaxTips(taxReturnId, isGerman ? 'de' : 'en')
       .then((data: any) => {
+        // Language can be toggled while the previous request is in flight.
+        // Ignore its stale response so EN content cannot overwrite DE content.
+        if (cancelled) return
         if (Array.isArray(data?.tips)) {
           setDynamicTips(data.tips)
         }
@@ -57,6 +61,9 @@ export function LiveTaxCounter({
         }
       })
       .catch(() => {})
+    return () => {
+      cancelled = true
+    }
   }, [taxReturnId, isGerman])
 
   const dedC = Number(cantonDeductionsTotal || 0)

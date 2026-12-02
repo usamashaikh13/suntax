@@ -51,6 +51,26 @@ const ACCEPTED_TYPES = {
 
 const MAX_SIZE = 50 * 1024 * 1024; // 50 MB
 
+const DOCUMENT_CATEGORY_LABELS_DE: Record<string, string> = {
+  salary_certificate: 'Lohnausweis',
+  bank_statement: 'Bankauszug',
+  securities_statement: 'Wertschriftenverzeichnis',
+  pillar3a: 'Säule-3a-Bescheinigung',
+  insurance: 'Versicherungspolice',
+  mortgage: 'Hypothekar- / Schuldausweis',
+  donation: 'Spendenbescheinigung',
+  medical: 'Krankheitskosten',
+  commuting: 'Berufsauslagen / Arbeitsweg',
+  education: 'Weiterbildungskosten',
+  childcare: 'Kinderbetreuungskosten',
+  property: 'Liegenschaft / Immobilien',
+  self_employment: 'Selbstständige Erwerbstätigkeit',
+  foreign_income: 'Ausländische Einkünfte',
+  previous_tax_return: 'Vorjahres-Steuererklärung',
+  tax_assessment: 'Steuerveranlagung',
+  other: 'Weiterer Steuerbeleg',
+};
+
 export function DocumentUploader({
   taxReturnId,
   onUploadComplete,
@@ -62,6 +82,12 @@ export function DocumentUploader({
   const [selectedCategory, setSelectedCategory] = useState<string>('auto');
   const [showChecklist, setShowChecklist] = useState<boolean>(true);
   const [storageUnavailableError, setStorageUnavailableError] = useState<string | null>(null);
+  const documentCategories = DOCUMENT_CATEGORIES.map((category) => ({
+    ...category,
+    label: isGerman
+      ? (DOCUMENT_CATEGORY_LABELS_DE[category.value] || category.label)
+      : category.label,
+  }));
 
   const RECOMMENDED_DOCUMENTS = [
     {
@@ -303,7 +329,7 @@ export function DocumentUploader({
             <option value="auto">
               {isGerman ? 'Automatische Erkennung mit KI (Standard)' : 'Automatic AI Detection (Default)'}
             </option>
-            {DOCUMENT_CATEGORIES.map((cat) => (
+            {documentCategories.map((cat) => (
               <option key={cat.value} value={cat.value}>
                 {cat.label}
               </option>
@@ -337,7 +363,7 @@ export function DocumentUploader({
             <span className="text-[11px] text-slate-400">
               {isGerman ? 'Geeignet für:' : 'Suitable for:'}
             </span>
-            {DOCUMENT_CATEGORIES.slice(0, 6).map((c) => (
+            {documentCategories.slice(0, 6).map((c) => (
               <span
                 key={c.value}
                 className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600"
