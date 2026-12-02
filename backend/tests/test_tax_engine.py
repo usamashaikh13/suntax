@@ -503,6 +503,29 @@ class TestMilestone2Requirements:
         meal_item = next(d for d in res.canton_deductions_list if "meal" in d["code"])
         assert meal_item["amount"] == Decimal("1600.00")
 
+    def test_legacy_shift_meal_value_does_not_create_a_deduction(self, zh_rules_2025):
+        """Deprecated shift-work UI data must be fail-safe until lunch eligibility is confirmed."""
+        engine = TaxCalculationEngine(zh_rules_2025)
+
+        class LegacyMealProfile:
+            personal_data = {"marital_status": "single"}
+            income = {"net_salary": 80000}
+            wealth = {"bank_accounts": []}
+            deductions = {"meal_type": "shift"}
+            liabilities = {}
+            securities = []
+            real_estate = []
+
+        class TR:
+            canton_code = "ZH"
+            municipality_code = "261"
+            municipality_name = "Zürich"
+            tax_year = 2025
+
+        res = engine.calculate(LegacyMealProfile(), TR())
+        meal_items = [d for d in res.canton_deductions_list if "meal" in d["code"]]
+        assert not meal_items or all(d["amount"] == Decimal("0") for d in meal_items)
+
     def test_commute_mode_bike_flat_rate(self, zh_rules_2025):
         """Part B4: Velo / Bike gets flat CHF 700 deduction."""
         engine = TaxCalculationEngine(zh_rules_2025)

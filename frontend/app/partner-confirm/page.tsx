@@ -119,8 +119,8 @@ function PartnerConfirmContent() {
             <ShieldCheck className="h-4 w-4" />
             <span>
               {isGerman
-                ? 'Offizielle Partner-Bestätigung (Art. 113 DBG)'
-                : 'Official Spouse Confirmation (Art. 113 DBG)'}
+                ? 'Partner-Bestätigung (Art. 113 DBG)'
+                : 'Spouse Confirmation (Art. 113 DBG)'}
             </span>
           </div>
         </div>

@@ -99,7 +99,10 @@ export function TaxQuestions({
   // 3. Meal
   const boxGChecked = Boolean(income.has_canteen || income.field_g_canteen || deductions.has_canteen)
   const [mealType, setMealType] = useState<string>(
-    deductions.meal_type || (boxGChecked ? 'cheap' : 'out')
+    // A historic "shift" value was not a valid independent eligibility
+    // reason under the Zürich flow.  Treat it as an unanswered choice so the
+    // customer explicitly confirms whether they can return home for lunch.
+    deductions.meal_type === 'shift' ? '' : (deductions.meal_type || (boxGChecked ? 'cheap' : ''))
   )
 
   // 4. Unclear docs resolution
@@ -700,7 +703,7 @@ export function TaxQuestions({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-[#1E7B52]" />
-              <span>{cardTitle('q03_meals', '3.', 'How do you have lunch at work?', 'Wo isst du am Mittag?')}</span>
+              <span>{cardTitle('q03_meals', '3.', 'Can you go home for lunch?', 'Kannst du über Mittag nach Hause?')}</span>
             </CardTitle>
             <div className="flex items-center gap-2">
               <SavingsBadge amount={savingsByDed.meals} isGerman={isGerman} />
@@ -710,17 +713,20 @@ export function TaxQuestions({
             </div>
           </div>
           <CardDescription className="text-xs text-slate-500">
-            {cardSub('q03_meals', 'On working days.', 'An Arbeitstagen.')}
+            {boxGChecked
+              ? (isGerman
+                ? 'Auf deinem Lohnausweis wurde Feld G (Kantine / Lunch-Checks) erkannt. Bitte bestätige die passende Option.'
+                : 'Box G (canteen / lunch checks) was detected on your salary certificate. Please confirm the applicable option.')
+              : cardSub('q03_meals', 'A meal deduction only applies when you cannot reasonably go home for lunch.', 'Ein Verpflegungsabzug ist nur möglich, wenn du über Mittag nicht zumutbar nach Hause gehen kannst.')}
           </CardDescription>
         </CardHeader>
 
         <CardContent className="pt-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {[
-              { id: 'cheap', labelDe: 'Kantine / Lunch-Checks', labelEn: 'Canteen (Box G)', noteDe: 'vom Arbeitgeber verbilligt', noteEn: 'CHF 1,600 flat' },
-              { id: 'out', labelDe: 'Auswärts', labelEn: 'Restaurant / Off-site', noteDe: 'selbst bezahlt', noteEn: 'CHF 3,200 flat' },
-              { id: 'shift', labelDe: 'Schicht- / Nachtarbeit', labelEn: 'Shift / Night work', noteDe: 'mind. 8 Std.', noteEn: 'min. 8 hrs' },
-              { id: 'none', labelDe: 'Zu Hause', labelEn: 'At Home / No Cost', noteDe: 'kein Abzug', noteEn: 'no deduction' },
+              { id: 'none', labelDe: 'Ja, ich kann nach Hause', labelEn: 'Yes, I can go home', noteDe: 'kein Verpflegungsabzug', noteEn: 'no meal deduction' },
+              { id: 'out', labelDe: 'Nein, ich kann nicht nach Hause', labelEn: 'No, I cannot go home', noteDe: 'selbst bezahlt · max. CHF 3’200', noteEn: 'self-funded · max. CHF 3,200' },
+              { id: 'cheap', labelDe: 'Nein – Kantine / Lunch-Checks (Feld G)', labelEn: 'No – canteen / lunch checks (Box G)', noteDe: 'vom Arbeitgeber verbilligt · max. CHF 1’600', noteEn: 'subsidised by employer · max. CHF 1,600' },
             ].map(m => (
               <button
                 key={m.id}

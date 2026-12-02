@@ -485,7 +485,7 @@ export function TaxProfileViewer({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="text-slate-700 font-semibold block mb-1">
-                  {isGerman ? 'Säule 3a (max. CHF 7’258)' : 'Pillar 3a (max. CHF 7,258)'}
+                  {isGerman ? 'Säule 3a (anwendbarer Maximalbetrag gemäss Steuerregeln)' : 'Pillar 3a (applicable maximum under tax rules)'}
                   <DeductionSavingsHint amount={savingsByDed.pillar3a} isGerman={isGerman} />
                 </label>
                 <Input

@@ -33,7 +33,7 @@ export default function PrivacyPage() {
 
           <h2 className="text-base font-bold text-slate-900">2. Erhebung und Zweck der Datenverarbeitung</h2>
           <p>
-            Wir verarbeiten ausschliesslich Daten, die Sie uns im Rahmen der Erstellung Ihrer Steuererklärung zur Verfügung stellen:
+            Wir verarbeiten ausschliesslich Daten, die du uns im Rahmen der Erstellung deiner Steuererklärung zur Verfügung stellst:
           </p>
           <ul className="list-disc list-inside ml-4 space-y-1 text-slate-600">
             <li>Stammdaten: Name, Wohnadresse, Zivilstand, Geburtsdatum, AHV-Nummer (falls auf Dokumenten angegeben).</li>
@@ -55,16 +55,16 @@ export default function PrivacyPage() {
 
           <h2 className="text-base font-bold text-slate-900">4. Keine Weitergabe an Dritte</h2>
           <p>
-            Ihre Steuerdaten werden zu keinem Zeitpunkt verkauft, vermarktet oder an unbefugte Dritte weitergegeben.
-            Die Übermittlung an kantonale Steuerbehörden erfolgt ausschliesslich durch Ihren ausdrücklichen Auftrag
-            und Ihre Bestätigung.
+            Deine Steuerdaten werden zu keinem Zeitpunkt verkauft, vermarktet oder an unbefugte Dritte weitergegeben.
+            Eine Übermittlung an kantonale Steuerbehörden erfolgt nur, wenn diese Funktion für den Kanton verfügbar
+            und von dir ausdrücklich ausgelöst worden ist.
           </p>
 
-          <h2 className="text-base font-bold text-slate-900">5. Ihre Rechte (Auskunft und Löschung)</h2>
+          <h2 className="text-base font-bold text-slate-900">5. Deine Rechte (Auskunft und Löschung)</h2>
           <p>
-            Sie haben jederzeit das Recht auf unentgeltliche Auskunft über Ihre bei uns gespeicherten Personendaten sowie
+            Du hast jederzeit das Recht auf unentgeltliche Auskunft über deine bei uns gespeicherten Personendaten sowie
             das Recht auf Berichtigung, Sperrung oder vollständige Löschung Ihrer Daten und Steuererklärungsunterlagen.
-            Sie können Ihr Konto und sämtliche zugehörigen Dokumente jederzeit direkt in Ihrem Profil unwiderruflich löschen.
+            Du kannst dein Konto und sämtliche zugehörigen Dokumente jederzeit direkt in deinem Profil unwiderruflich löschen.
           </p>
         </section>
 

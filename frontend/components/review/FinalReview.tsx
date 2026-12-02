@@ -340,7 +340,7 @@ export function FinalReview({
     } catch (err: any) {
       toast({
         title: isGerman ? 'Download fehlgeschlagen' : 'Download failed',
-        description: err?.message || (isGerman ? 'Bitte stellen Sie sicher, dass die Berechnung abgeschlossen ist.' : 'Please ensure calculation is completed.'),
+        description: err?.message || (isGerman ? 'Bitte stelle sicher, dass die Berechnung abgeschlossen ist.' : 'Please ensure calculation is completed.'),
         variant: 'destructive',
       });
     } finally {
@@ -455,7 +455,7 @@ export function FinalReview({
       toast({
         title: isGerman ? 'Sicherheitscode erforderlich' : 'Security code required',
         description: isGerman
-          ? 'Bitte geben Sie den 6-stelligen Code aus Ihrer Authenticator App ein.'
+          ? 'Bitte gib den 6-stelligen Code aus deiner Authenticator-App ein.'
           : 'Please enter the 6-digit code from your authenticator app.',
         variant: 'destructive',
       });
@@ -468,7 +468,7 @@ export function FinalReview({
       toast({
         title: isGerman ? 'Steuererklärung erfolgreich bestätigt!' : 'Tax return successfully confirmed!',
         description: isGerman
-          ? 'Ihr Dossier wurde finalisiert und für den Postversand freigegeben.'
+          ? 'Dein Dossier wurde finalisiert und für den Postversand freigegeben.'
           : 'Your dossier has been finalized and ready for filing.',
       });
       setShowConfirmDialog(false);
@@ -478,7 +478,7 @@ export function FinalReview({
         title: isGerman ? 'Bestätigung fehlgeschlagen' : 'Confirmation failed',
         description: formatApiError(
           error,
-          isGerman ? 'Bitte vervollständigen Sie alle Pflichtfelder.' : 'Please complete all required fields.'
+          isGerman ? 'Bitte vervollständige alle Pflichtfelder.' : 'Please complete all required fields.'
         ),
         variant: 'destructive',
       });
@@ -497,7 +497,7 @@ export function FinalReview({
           </h3>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
             {isGerman
-              ? 'Bitte laden Sie zuerst Ihre Dokumente hoch und führen Sie die Steuerberechnung durch, bevor Sie die Schlussprüfung abschliessen.'
+              ? 'Bitte lade zuerst deine Dokumente hoch und führe die Steuerberechnung durch, bevor du die Schlussprüfung abschliesst.'
               : 'Please upload your documents and complete the tax calculation before proceeding to the final review.'}
           </p>
           {onNavigateTab && (

@@ -593,7 +593,7 @@ const rawEn: TranslationDictionary = {
     waitlistSuccess: 'Thank you! You are on the waitlist for Canton {canton}.',
     availableBadge: 'Ready to file',
     comingSoonBadge: 'Coming soon',
-    allCantonsInfoNote: 'The canton calculator shows current rules across all 26 cantons for informational purposes.',
+    allCantonsInfoNote: 'Only canton workflows that have been verified and enabled can be used for preparation and export.',
   },
   savings: {
     badgePrefix: 'Saves approx. CHF {amount}',

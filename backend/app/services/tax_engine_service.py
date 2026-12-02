@@ -1030,7 +1030,17 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
     home_office_days = int(deductions.get("home_office_days") or 0)
     holidays = int(deductions.get("holidays") or 0)
     meal_type_raw = str(deductions.get("meal_type") or personal.get("meal_type") or "").lower()
-    meal_type = meal_type_raw if meal_type_raw in ("out", "cheap", "none") else ("cheap" if has_canteen else "out")
+    # A meal deduction must be based on an explicit customer confirmation.
+    # In particular, a legacy "shift" selection is not a Zürich eligibility
+    # reason and must never silently turn into the full allowance.  Box G is
+    # reliable evidence for the reduced allowance; otherwise an unanswered or
+    # invalid value is fail-safe at zero until the user answers the question.
+    if meal_type_raw in ("out", "cheap", "none"):
+        meal_type = meal_type_raw
+    elif has_canteen:
+        meal_type = "cheap"
+    else:
+        meal_type = "none"
     pillar3a_catchup = _val(deductions.get("pillar3a_catchup"))
     education_expenses = _val(deductions.get("education_expenses") or deductions.get("education"))
     commute_spouse = _val(deductions.get("commute_spouse") or deductions.get("commuting_spouse"))

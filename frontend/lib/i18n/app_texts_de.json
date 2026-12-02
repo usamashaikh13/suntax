@@ -349,7 +349,7 @@
     "paymentNotice": "Sichere 256-Bit SSL-Zahlungsabwicklung via Payrexx AG, Thun (Schweiz).",
     "cantonalFilingNoticeTitle": "Elektronische Übermittlung",
     "cantonalFilingNoticeText": "Du kannst nach der Zahlung dein PDF-Dossier und den lokal gegen eCH-0119 v4 geprüften Datenexport herunterladen. Der Export ist keine Einreichungs- oder Annahmebestätigung; prüfe die Anforderungen des kantonalen Portals vor einem Upload.",
-    "downloadPdfBtn": "Offizielles Steuerdossier (PDF) herunterladen",
+    "downloadPdfBtn": "PDF-Dossier (Entwurf) herunterladen",
     "downloadXmlBtn": "eCH-0119-Steuerdaten (XML) exportieren"
   },
   "partnerConfirm": {
@@ -576,7 +576,7 @@
     "waitlistSuccess": "Vielen Dank! Du stehst auf der Warteliste für den Kanton {canton}.",
     "availableBadge": "Direkt einreichen möglich",
     "comingSoonBadge": "Kommt bald",
-    "allCantonsInfoNote": "Der Kantonsrechner zeigt die aktuellen Regeln aller 26 Kantone zur unverbindlichen Information."
+    "allCantonsInfoNote": "Nur geprüfte und freigeschaltete Kantonsabläufe können für Vorbereitung und Export verwendet werden."
   },
   "savings": {
     "badgePrefix": "Spart ca. CHF {amount}",
