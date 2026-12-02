@@ -141,14 +141,16 @@ export function TaxCalculationDisplay({
       (Number(r.wealth_tax_canton || 0) + Number(r.wealth_tax_municipal || 0))
   )
   const totalTax = Number(r.total_tax ?? calculation.total_tax_due ?? (fedTax + canTax + munTax + wealthTax))
-  const taxableIncome = Number(r.taxable_income ?? calculation.taxable_income ?? 0)
+  const cantonTaxableIncome = Number(r.canton_taxable_income ?? r.taxable_income ?? calculation.taxable_income ?? 0)
+  const federalTaxableIncome = Number(r.federal_taxable_income ?? r.taxable_income ?? calculation.taxable_income ?? 0)
+  const taxableIncome = cantonTaxableIncome
   const taxableWealth = Number(r.taxable_wealth ?? calculation.taxable_wealth ?? 0)
 
   const pData = profile?.personal_data || {}
   const incData = profile?.income_data || {}
   const dedData = profile?.deductions_data || {}
 
-  const grossSalary = Number(incData.employment_income || incData.gross_salary || 0)
+  const grossSalary = Number(incData.net_salary || incData.net_employment_income || incData.employment_income || incData.gross_salary || 0)
   const sideIncome = Number(incData.self_employment_income || incData.side_job_income || 0)
   const secIncome = Number(incData.dividends || 0) + Number(incData.bank_interest || 0)
   const totalIncome = grossSalary + sideIncome + secIncome
@@ -159,7 +161,14 @@ export function TaxCalculationDisplay({
   const care = Number(dedData.childcare_costs || 0)
   const edu = Number(dedData.education_expenses || 0)
   const donations = Number(dedData.donations || 0)
-  const totalDeductions = Number(r.canton_deductions_total ?? (p3a + commute + health + care + edu + donations))
+  const cantonDeductionsTotal = Number(r.canton_deductions_total ?? (p3a + commute + health + care + edu + donations))
+  const federalDeductionsTotal = Number(r.federal_deductions_total ?? cantonDeductionsTotal)
+  const cantonDeductionRows = Array.isArray(r.canton_deductions_list) ? r.canton_deductions_list : []
+  const federalDeductionRows = Array.isArray(r.federal_deductions_list) ? r.federal_deductions_list : []
+  const federalDeductionsByCode = new Map(federalDeductionRows.map((item: any) => [item.code, item]))
+  const deductionRows = cantonDeductionRows.length
+    ? cantonDeductionRows.map((cantonItem: any) => ({ canton: cantonItem, federal: federalDeductionsByCode.get(cantonItem.code) }))
+    : []
 
   const savingsAnalysis = r.savings_analysis || calculation.savings_analysis || null
   const savingsTotalChf = savingsAnalysis ? Math.round(Number(savingsAnalysis.total_savings_chf || 0)) : null
@@ -388,83 +397,19 @@ export function TaxCalculationDisplay({
                     {isGerman ? '2. Abzüge' : '2. Deductions'}
                   </td>
                 </tr>
-                {commute > 0 && (
-                  <tr>
-                    <td className="py-2 px-4 font-medium text-slate-900">
-                      {isGerman ? 'Arbeitsweg (Fahrkosten)' : 'Commuting Expenses'}
-                    </td>
-                    <td className="py-2 px-3 text-slate-500">
-                      {isGerman ? 'deine Angabe' : 'user entry'}
-                    </td>
-                    <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {commute.toLocaleString('de-CH')}</td>
-                    <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {Math.min(commute, 3300).toLocaleString('de-CH')}</td>
+                {deductionRows.map(({ canton, federal }: any) => (
+                  <tr key={canton.code}>
+                    <td className="py-2 px-4 font-medium text-slate-900">{canton.label}</td>
+                    <td className="py-2 px-3 text-slate-500 text-[11px]">{canton.explanation || canton.source_ref || '–'}</td>
+                    <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {Number(canton.amount || 0).toLocaleString('de-CH')}</td>
+                    <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {Number(federal?.amount || 0).toLocaleString('de-CH')}</td>
                   </tr>
-                )}
-                {p3a > 0 && (
-                  <tr>
-                    <td className="py-2 px-4 font-medium text-slate-900">
-                      {isGerman ? 'Säule 3a' : 'Pillar 3a Pension'}
-                    </td>
-                    <td className="py-2 px-3 text-slate-500">
-                      {isGerman ? 'Bescheinigung' : 'Certificate'}
-                    </td>
-                    <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {p3a.toLocaleString('de-CH')}</td>
-                    <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {p3a.toLocaleString('de-CH')}</td>
-                  </tr>
-                )}
-                {health > 0 && (
-                  <tr>
-                    <td className="py-2 px-4 font-medium text-slate-900">
-                      {isGerman ? 'Krankenkassen-Prämien & Sparzinsen' : 'Health Insurance & Savings Interest'}
-                    </td>
-                    <td className="py-2 px-3 text-slate-500">
-                      {isGerman ? 'deine Angabe' : 'user entry'}
-                    </td>
-                    <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {health.toLocaleString('de-CH')}</td>
-                    <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {health.toLocaleString('de-CH')}</td>
-                  </tr>
-                )}
-                {care > 0 && (
-                  <tr>
-                    <td className="py-2 px-4 font-medium text-slate-900">
-                      {isGerman ? 'Drittbetreuung Kinder (Kita/Hort)' : 'Childcare Costs'}
-                    </td>
-                    <td className="py-2 px-3 text-slate-500">
-                      {isGerman ? 'Beleg' : 'Receipt'}
-                    </td>
-                    <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {care.toLocaleString('de-CH')}</td>
-                    <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {Math.min(care, 25800).toLocaleString('de-CH')}</td>
-                  </tr>
-                )}
-                {edu > 0 && (
-                  <tr>
-                    <td className="py-2 px-4 font-medium text-slate-900">
-                      {isGerman ? 'Aus- und Weiterbildungskosten' : 'Continuing Education Costs'}
-                    </td>
-                    <td className="py-2 px-3 text-slate-500">
-                      {isGerman ? 'Beleg' : 'Receipt'}
-                    </td>
-                    <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {edu.toLocaleString('de-CH')}</td>
-                    <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {Math.min(edu, 13000).toLocaleString('de-CH')}</td>
-                  </tr>
-                )}
-                {donations > 0 && (
-                  <tr>
-                    <td className="py-2 px-4 font-medium text-slate-900">
-                      {isGerman ? 'Gemeinnützige Spenden' : 'Charitable Donations'}
-                    </td>
-                    <td className="py-2 px-3 text-slate-500">
-                      {isGerman ? 'Spendenquittung' : 'Donation Receipt'}
-                    </td>
-                    <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {donations.toLocaleString('de-CH')}</td>
-                    <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {donations.toLocaleString('de-CH')}</td>
-                  </tr>
-                )}
+                ))}
                 <tr className="bg-slate-50 font-bold text-slate-900 border-t border-b">
                   <td className="py-2 px-4">{isGerman ? 'Total der Abzüge' : 'Total Deductions'}</td>
                   <td className="py-2 px-3 text-slate-400">–</td>
-                  <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {totalDeductions.toLocaleString('de-CH')}</td>
-                  <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {totalDeductions.toLocaleString('de-CH')}</td>
+                  <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {cantonDeductionsTotal.toLocaleString('de-CH')}</td>
+                  <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {federalDeductionsTotal.toLocaleString('de-CH')}</td>
                 </tr>
 
                 {/* 3. Steuerbare Faktoren */}
@@ -474,10 +419,10 @@ export function TaxCalculationDisplay({
                     {isGerman ? 'gerundet auf 100 CHF' : 'rounded to 100 CHF'}
                   </td>
                   <td className="py-3 px-4 text-right font-mono text-sm font-extrabold text-slate-900">
-                    CHF {Math.round(taxableIncome).toLocaleString('de-CH')}
+                    CHF {Math.round(cantonTaxableIncome).toLocaleString('de-CH')}
                   </td>
                   <td className="py-3 px-4 text-right font-mono text-sm font-extrabold text-slate-900">
-                    CHF {Math.round(taxableIncome).toLocaleString('de-CH')}
+                    CHF {Math.round(federalTaxableIncome).toLocaleString('de-CH')}
                   </td>
                 </tr>
                 <tr className="bg-slate-50 font-bold text-slate-900">

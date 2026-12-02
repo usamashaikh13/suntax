@@ -677,7 +677,7 @@ export default function LandingPage() {
                 <path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5" />
               </svg>
             </span>
-            <span>{isGerman ? 'Alle 26 Kantone' : 'All 26 cantons'}</span>
+            <span>{isGerman ? 'Zürich verfügbar' : 'Zurich available'}</span>
           </div>
           <div className="reveal">
             <span className="thtic">

@@ -965,6 +965,13 @@ export const configApi = {
 };
 
 export const rulesApi = {
+  async getDeductionRules(canton: string = 'ZH', taxYear: number = 2025): Promise<any> {
+    const response = await apiClient.get('/rules/deduction-rules', {
+      params: { canton, tax_year: taxYear },
+    });
+    return response.data;
+  },
+
   async getCantonsOverview(taxYear: number = 2025): Promise<any> {
     const response = await apiClient.get('/rules/cantons-overview', {
       params: { tax_year: taxYear },

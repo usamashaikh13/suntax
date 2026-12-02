@@ -509,11 +509,37 @@ class DocumentPipelineService:
                 personal["ahv_number"] = str(ahv_val).strip()
                 applied_fields.append("ahv_number")
 
+            employer_address = get_val("employer_address")
+            if employer_address and is_approved("employer_address") and not deductions.get("workplace_address"):
+                deductions["workplace_address"] = str(employer_address).strip()
+                applied_fields.append("workplace_address")
+
+            # Field F blocks a commuting deduction; field G determines the
+            # reduced meal allowance.  Preserve the source flags for the
+            # question flow instead of asking the taxpayer to re-enter them.
+            company_transport = get_val("company_car_or_free_transport")
+            car_benefit = get_val("company_car_benefit")
+            if (company_transport is True and is_approved("company_car_or_free_transport")) or (
+                car_benefit not in (None, 0, 0.0) and is_approved("company_car_benefit")
+            ):
+                income["has_company_car"] = True
+                income["box_f"] = True
+                applied_fields.append("box_f")
+
+            canteen = get_val("canteen_or_lunch_checks")
+            if canteen is True and is_approved("canteen_or_lunch_checks"):
+                income["has_canteen"] = True
+                income["box_g"] = True
+                deductions["has_canteen"] = True
+                applied_fields.append("box_g")
+
         # 2. Bank Statement
         elif doc_type == "bank_statement":
             accounts = list(wealth.get("bank_accounts") or [])
+            securities = list(wealth.get("securities") or [])
             # Filter out prior entry from this document
             accounts = [a for a in accounts if a.get("source_document_id") != document.id]
+            securities = [s for s in securities if s.get("source_document_id") != document.id]
 
             bal = data.get("balance")
             if bal is not None and is_approved("balance"):
@@ -527,7 +553,25 @@ class DocumentPipelineService:
                 }
                 accounts.append(acc_entry)
                 wealth["bank_accounts"] = accounts
+                # A recognised bank balance belongs in the asset/securities
+                # register as well.  Keep it explicitly marked as a cash
+                # account: that avoids inventing a withholding-tax refund
+                # while making the balance reviewable in the same register.
+                securities.append({
+                    "name": acc_entry["bank_name"],
+                    "asset_class": "bank_account",
+                    "iban": acc_entry["iban"],
+                    "tax_value": float(bal),
+                    "value_chf": float(bal),
+                    "gross_revenue_with_tax": 0.0,
+                    "gross_revenue_without_tax": 0.0,
+                    "withholding_tax_eligible": False,
+                    "source_document_id": document.id,
+                    "source_document_name": document.original_filename,
+                })
+                wealth["securities"] = securities
                 applied_fields.append("bank_accounts")
+                applied_fields.append("securities")
 
             # Idempotent interest income tracking: remove prior contribution before adding new
             income_contributions = dict(income.get("_doc_contributions") or {})
@@ -554,6 +598,9 @@ class DocumentPipelineService:
         elif doc_type == "pillar3a":
             contrib = data.get("contribution_amount")
             if contrib is not None and is_approved("contribution_amount"):
+                # An approved 3a certificate answers the corresponding profile
+                # question; otherwise the UI misleadingly asks the customer again.
+                deductions["pillar3a_asked"] = "yes"
                 deductions["pillar3a_contributions"] = float(contrib)
                 applied_fields.append("pillar3a_contributions")
 

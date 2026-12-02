@@ -69,6 +69,7 @@ export function TaxQuestions({
   const [saving, setSaving] = useState(false)
   const [infoTexts, setInfoTexts] = useState<Record<string, QuestionInfoTextData>>({})
   const [catalogueCards, setCatalogueCards] = useState<any[]>([])
+  const [deductionRules, setDeductionRules] = useState<any>(null)
 
   // Form states based on profile data
   const deductions = (profile?.deductions_data || {}) as Record<string, any>
@@ -85,6 +86,7 @@ export function TaxQuestions({
       (deductions.commute_km_per_day ? Math.round(Number(deductions.commute_km_per_day) / 2) : 15)
   )
   const [workplaceAddress, setWorkplaceAddress] = useState<string>(deductions.workplace_address || '')
+  const [workplaceSuggestions, setWorkplaceSuggestions] = useState<string[]>([])
   const [oevCost, setOevCost] = useState<number>(deductions.oev_annual_cost || 0)
 
   // 2. Working days & home office
@@ -130,12 +132,11 @@ export function TaxQuestions({
     deductions.childcare_type || (Number(deductions.childcare_costs || 0) > 0 ? 'external' : '')
   )
 
-  // 12. Pillar 3a & 2026 Retroactive Catch-up (up to CHF 7'258)
+  // 12. Pillar 3a (the current customer flow intentionally excludes catch-up)
   const [p3aAsked, setP3aAsked] = useState<string>(
     deductions.pillar3a_asked || (Number(deductions.pillar3a_contributions || 0) > 0 ? 'yes' : '')
   )
   const [p3aPaid, setP3aPaid] = useState<number>(Number(deductions.pillar3a_contributions || 0))
-  const [p3aCatchup, setP3aCatchup] = useState<number>(Number(deductions.pillar3a_catchup || 0))
 
   // 13. Health insurance premiums
   const [healthPremiumsStr, setHealthPremiumsStr] = useState<string>(
@@ -162,7 +163,38 @@ export function TaxQuestions({
         if (Array.isArray(data?.cards)) setCatalogueCards(data.cards)
       })
       .catch(() => {})
+    api.rules.getDeductionRules(cantonCode, taxYear).then(setDeductionRules).catch(() => {})
   }, [cantonCode, taxYear])
+
+  // Free Swiss geo.admin.ch lookup. It only suggests a verified address; the
+  // customer still confirms the work location and actual route distance.
+  useEffect(() => {
+    const query = workplaceAddress.trim()
+    if (query.length < 3) {
+      setWorkplaceSuggestions([])
+      return
+    }
+    const controller = new AbortController()
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch(
+          `https://api3.geo.admin.ch/rest/services/api/SearchServer?type=locations&origins=address&searchText=${encodeURIComponent(query)}&limit=6`,
+          { signal: controller.signal },
+        )
+        const data = await response.json()
+        const values: string[] = ((data as any)?.results || [])
+          .map((item: any) => String(item?.attrs?.label || item?.label || '').replace(/<[^>]+>/g, '').trim())
+          .filter((value: string) => Boolean(value))
+        setWorkplaceSuggestions([...new Set(values)])
+      } catch (error: any) {
+        if (error?.name !== 'AbortError') setWorkplaceSuggestions([])
+      }
+    }, 250)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [workplaceAddress])
 
   // Counterfactual savings lookup from backend calculation (Addendum 1 § 7)
   const savingsByDed = (
@@ -170,6 +202,8 @@ export function TaxQuestions({
     calculation?.results?.savings_analysis?.by_deduction ||
     {}
   ) as Record<string, number>
+  const ruleMax = (code: string, level: 'canton_rules' | 'federal_rules' = 'canton_rules') =>
+    deductionRules?.[level]?.[code]?.max ?? deductionRules?.[level]?.[code]?.value ?? null
 
   const carRatePerKm = taxYear >= 2026 ? 0.75 : 0.7
   const homeOfficeDaysTotal = homeOfficeDaysPerWeek * 48
@@ -181,7 +215,9 @@ export function TaxQuestions({
       const annual = carRatePerKm * commuteKm * 2 * effectiveDays
       return Math.min(Math.round(annual), cantonCode === 'ZH' ? 5200 : 3300)
     }
-    if (commuteMode === 'pt') return oevCost || 2100
+    // Public-transport costs are the actual annual ticket/pass cost.  Do not
+    // invent a distance-based or regional-pass estimate when no receipt was entered.
+    if (commuteMode === 'pt') return oevCost
     return 0
   }
 
@@ -195,10 +231,12 @@ export function TaxQuestions({
     catalogueCards.find(
       (c: any) => c.id === id || c.legacy_id === id || (Array.isArray(c.aliases) && c.aliases.includes(id))
     )
-  const cardTitle = (id: string, numPrefix: string, fallbackEn: string, fallbackDe?: string) => {
+  const cardTitle = (id: string, _numPrefix: string, fallbackEn: string, fallbackDe?: string) => {
     const c = cardById(id)
-    if (!isGerman) return `${numPrefix} ${fallbackEn}`
-    return c?.title ? `${numPrefix} ${c.title}` : `${numPrefix} ${fallbackDe || fallbackEn}`
+    // Cards are conditional (for example partner and children cards), so a
+    // static number sequence creates misleading gaps.  Use clear titles only.
+    if (!isGerman) return fallbackEn
+    return c?.title || fallbackDe || fallbackEn
   }
   const cardSub = (id: string, fallbackEn: string, fallbackDe?: string) => {
     const c = cardById(id)
@@ -367,7 +405,7 @@ export function TaxQuestions({
       childcare_type: childcareType || 'self',
       pillar3a_asked: p3aAsked,
       pillar3a_contributions: p3aAsked === 'yes' ? Math.max(0, p3aPaid) : 0,
-      pillar3a_catchup: taxYear >= 2026 && p3aAsked === 'yes' ? Math.max(0, p3aCatchup) : 0,
+      pillar3a_catchup: 0,
       health_insurance_premiums: parsedHealth,
     }
 
@@ -505,6 +543,39 @@ export function TaxQuestions({
             })}
           </div>
 
+          <div className="relative max-w-xl">
+            <label className="font-bold text-slate-800 block mb-1 text-xs">
+              {isGerman ? 'Arbeitsort (Adresse)' : 'Workplace address'}
+            </label>
+            <Input
+              value={workplaceAddress}
+              onChange={e => setWorkplaceAddress(e.target.value)}
+              placeholder={isGerman ? 'Strasse, PLZ Ort' : 'Street, postal code, city'}
+              autoComplete="off"
+              className="h-9 text-xs bg-white rounded-lg"
+            />
+            {workplaceSuggestions.length > 0 && (
+              <div className="absolute z-20 mt-1 w-full overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg">
+                {workplaceSuggestions.map(address => (
+                  <button
+                    type="button"
+                    key={address}
+                    onClick={() => {
+                      setWorkplaceAddress(address)
+                      setWorkplaceSuggestions([])
+                    }}
+                    className="block w-full px-3 py-2 text-left text-xs text-slate-700 hover:bg-emerald-50"
+                  >
+                    {address}
+                  </button>
+                ))}
+              </div>
+            )}
+            <p className="mt-1 text-[11px] text-slate-500">
+              {isGerman ? 'Adresse auswählen und die tatsächliche einfache Wegstrecke bestätigen.' : 'Select an address, then confirm the actual one-way route distance.'}
+            </p>
+          </div>
+
           {commuteMode === 'car' && (
             <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 space-y-3 text-xs">
               <div className="flex items-start gap-2">
@@ -519,7 +590,7 @@ export function TaxQuestions({
                 {[
                   { id: 'noov', labelDe: 'Kein ÖV vorhanden', labelEn: 'No public transit' },
                   { id: 'time', labelDe: 'Über 1 Std. Zeitersparnis', labelEn: 'Over 1 hr time saving' },
-                  { id: 'shift', labelDe: 'Schicht- oder Nachtarbeit', labelEn: 'Shift or night work' },
+                  { id: 'employer', labelDe: 'Vom Arbeitgeber verlangt', labelEn: 'Required by employer' },
                   { id: 'health', labelDe: 'Gesundheit (Arztzeugnis)', labelEn: 'Medical certificate' },
                 ].map(r => (
                   <button
@@ -538,17 +609,6 @@ export function TaxQuestions({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-amber-200">
-                <div>
-                  <label className="font-bold text-slate-800 block mb-1">
-                    {isGerman ? 'Arbeitsort (Adresse):' : 'Workplace address:'}
-                  </label>
-                  <Input
-                    value={workplaceAddress}
-                    onChange={e => setWorkplaceAddress(e.target.value)}
-                    placeholder="Strasse, PLZ Ort"
-                    className="h-8 text-xs bg-white rounded-lg"
-                  />
-                </div>
                 <div>
                   <label className="font-bold text-slate-800 block mb-1">
                     {isGerman ? 'Arbeitsweg einfach in km:' : 'One-way commute (km):'}
@@ -585,7 +645,7 @@ export function TaxQuestions({
                   {isGerman ? 'Kosten deines ÖV-Abos pro Jahr (CHF):' : 'Annual public transit pass costs (CHF):'}
                 </span>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  {isGerman ? 'Jahreskosten für ÖV-Abonnemente (GA, Halbtax, Z-Pass). Wird kein Betrag erfasst, schätzen wir die üblichen Zonenabos.' : 'If left blank, standard regional pass rates are estimated.'}
+                  {isGerman ? 'Gib die tatsächlich bezahlten Jahreskosten für dein ÖV-Abonnement ein (GA, Halbtax, Z-Pass).' : 'Enter the actual annual amount paid for your public-transport pass (GA, Half Fare, Z-Pass).'}
                 </p>
               </div>
               <div className="w-36">
@@ -950,7 +1010,7 @@ export function TaxQuestions({
         </Card>
       )}
 
-      {/* ── 12. Säule 3a (+ 2026 Nachträglicher Einkauf) ── */}
+      {/* ── 12. Säule 3a ── */}
       <Card className="border-[#ECE8DF] bg-white rounded-2xl shadow-xs overflow-hidden">
         <CardHeader className="bg-slate-50/70 border-b pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -960,11 +1020,12 @@ export function TaxQuestions({
             </CardTitle>
             <div className="flex items-center gap-2">
               <SavingsBadge amount={savingsByDed.pillar3a} isGerman={isGerman} />
-              <SavingsBadge amount={savingsByDed.pillar3a_catchup} isGerman={isGerman} />
             </div>
           </div>
           <CardDescription className="text-xs text-slate-500">
-            {isGerman ? (cardById('q12_pillar3a')?.subtitle || 'Ordentlicher Maximalabzug: CHF 7’258.') : 'Ordinary maximum deduction: CHF 7,258.'}
+            {ruleMax('pillar3a') !== null
+              ? (isGerman ? `Der anwendbare Maximalabzug aus den Steuerregeln: CHF ${Number(ruleMax('pillar3a')).toLocaleString('de-CH')}.` : `Applicable maximum under the tax rules: CHF ${Number(ruleMax('pillar3a')).toLocaleString('de-CH')}.`)
+              : (isGerman ? 'Der anwendbare Maximalabzug wird aus den aktuellen Steuerregeln berechnet.' : 'The applicable maximum is calculated from the current tax rules.')}
           </CardDescription>
         </CardHeader>
         <CardContent className="pt-4 space-y-4 text-xs">
@@ -1002,24 +1063,6 @@ export function TaxQuestions({
                 />
               </div>
 
-              {taxYear >= 2026 && (
-                <div>
-                  <label className="font-bold text-[#1E7B52] block mb-1">
-                    {isGerman
-                      ? (cardById('q12_pillar3a')?.followup_fields?.[1]?.label || 'Nachträglicher Einkauf Säule 3a (neu ab 2026)')
-                      : 'Pillar 3a retroactive catch-up (new from 2026)'}
-                  </label>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={p3aCatchup || ''}
-                    onChange={e => setP3aCatchup(Math.max(0, Number(e.target.value) || 0))}
-                    placeholder={isGerman ? 'Einkauf in CHF (optional)' : 'Catch-up in CHF (optional)'}
-                    data-testid="pillar3a-catchup-input"
-                    className="h-8 text-xs bg-white font-mono rounded-lg border-emerald-300"
-                  />
-                </div>
-              )}
             </div>
           )}
         </CardContent>
@@ -1036,7 +1079,9 @@ export function TaxQuestions({
             <SavingsBadge amount={savingsByDed.health_insurance} isGerman={isGerman} />
           </div>
           <CardDescription className="text-xs text-slate-500">
-            {cardSub('q13_health_insurance', 'Listed on your annual health insurer summary (enter 0 if none).', 'Steht auf der Jahresübersicht deiner Krankenkasse.')}
+            {ruleMax('health_insurance') !== null
+              ? (isGerman ? `Gib den bezahlten Betrag ein; der Abzug wird gemäss Steuerregel auf CHF ${Number(ruleMax('health_insurance')).toLocaleString('de-CH')} begrenzt.` : `Enter the amount paid; the deduction is capped at CHF ${Number(ruleMax('health_insurance')).toLocaleString('de-CH')} under the tax rules.`)
+              : cardSub('q13_health_insurance', 'Listed on your annual health insurer summary (enter 0 if none).', 'Steht auf der Jahresübersicht deiner Krankenkasse.')}
           </CardDescription>
         </CardHeader>
         <CardContent className="pt-4">

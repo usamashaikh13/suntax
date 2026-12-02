@@ -118,6 +118,8 @@ class SalaryCertificateData(BaseModel):
     withholding_tax: Optional[float] = None
     employer_ahv_contribution: Optional[float] = None
     company_car_benefit: Optional[float] = None
+    company_car_or_free_transport: Optional[bool] = None  # Lohnausweis field F
+    canteen_or_lunch_checks: Optional[bool] = None  # Lohnausweis field G
     expense_allowance: Optional[float] = None
     confidence_scores: dict[str, float] = Field(default_factory=dict)
     uncertain_fields: list[str] = Field(default_factory=list)

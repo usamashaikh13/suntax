@@ -87,6 +87,15 @@ async def _get_tax_return(
     return tr
 
 
+def _require_paid_export(tax_return: TaxReturn) -> None:
+    """Keep paid exports protected even if a caller bypasses the web UI."""
+    if tax_return.payment_status != "paid":
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail="Payment is required before downloading the filing dossier or exports.",
+        )
+
+
 async def _get_or_create_profile(tax_return: TaxReturn, db: AsyncSession) -> TaxProfile:
     """Return existing tax profile or create an empty one on demand."""
     result = await db.execute(
@@ -344,13 +353,14 @@ async def export_pdf(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Generate and return the tax return as a PDF."""
+    """Generate and return the customer dossier PDF after payment."""
     tr = await _get_tax_return(tax_return_id, db, current_user)
+    _require_paid_export(tr)
 
     if not rules_data_service.is_canton_available(tr.canton_code, tr.tax_year):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Offizieller Steuererklärungs-Export ist für Kanton {tr.canton_code} noch nicht freigeschaltet (Status: coming_soon).",
+            detail=f"Der Dossier-Export ist für Kanton {tr.canton_code} noch nicht freigeschaltet (Status: coming_soon).",
         )
 
     profile_result = await db.execute(
@@ -400,8 +410,9 @@ async def export_xml(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Generate and return eCH-compatible XML export."""
+    """Generate and return a locally validated eCH-format XML export after payment."""
     tr = await _get_tax_return(tax_return_id, db, current_user)
+    _require_paid_export(tr)
 
     if not rules_data_service.is_canton_available(tr.canton_code, tr.tax_year):
         raise HTTPException(
@@ -442,13 +453,23 @@ async def export_xml(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         )
+    is_valid, validation_errors = validate_ech_xml(xml_str)
+    if not is_valid:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"message": "Local eCH-0119 XSD validation failed", "errors": validation_errors},
+        )
     brand_slug = settings.get_brand_config()["brand_name"].replace(" ", "")
     filename = f"{brand_slug}_{tr.canton_code}_{tr.tax_year}_{tr.municipality_code or 'all'}.xml"
 
     return StreamingResponse(
         io.BytesIO(xml_str.encode("utf-8")),
         media_type="application/xml",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-SunTax-eCH-0119-Version": "4.0.0",
+            "X-SunTax-XSD-Validation": "passed",
+        },
     )
 
 
@@ -463,8 +484,9 @@ async def export_dossier(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Generate and return official e-tax submission ZIP package verified against cantonal criteria."""
+    """Generate a locally preflighted customer ZIP dossier; it is not a canton acceptance."""
     tr = await _get_tax_return(tax_return_id, db, current_user)
+    _require_paid_export(tr)
     if not rules_data_service.is_canton_available(tr.canton_code, tr.tax_year):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -789,7 +811,7 @@ async def calculate_commuting_deduction(
     work_addr = payload.get("work_address", "Work")
     transport_method = payload.get("transport_method", "public_transport")
     distance_km = float(payload.get("distance_km") or service.estimate_distance_km(home_addr, work_addr, tr.canton_code))
-    working_days = int(payload.get("working_days", 220))
+    working_days = int(payload.get("working_days", 240))
     home_office_days = int(payload.get("home_office_days", 40))
     actual_sub_chf = float(payload["public_transport_subscription_chf"]) if payload.get("public_transport_subscription_chf") else None
 

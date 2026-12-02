@@ -1339,6 +1339,45 @@ Return a JSON object with:
 
         return detected_type, detected_conf, extracted_fields, gemini_warnings
 
+    @staticmethod
+    def _apply_plausibility_guards(
+        fields: Dict[str, ExtractedFieldDetail],
+        warnings: List[str],
+        expected_tax_year: Optional[int],
+    ) -> None:
+        """Downgrade OCR confidence when the extracted value is implausible.
+
+        OCR confidence is a reading confidence, not a guarantee that a value
+        belongs to the labelled tax field.  These deterministic guards prevent
+        dates being shown as balances or boilerplate being shown as a name.
+        """
+        numeric_names = {
+            "gross_salary", "net_salary", "balance", "interest_earned",
+            "amount", "contribution_amount", "premium_amount", "interest_paid",
+            "tax_value", "withholding_tax",
+        }
+        text_names = {"organisation_name", "employer_name", "bank_name", "provider_name", "employee_name"}
+        for name, field in fields.items():
+            bad_reason: Optional[str] = None
+            value = field.value
+            source = f"{field.raw_value or ''} {field.source_text or ''}".lower()
+            if name in numeric_names:
+                if isinstance(value, (int, float)) and 1900 <= float(value) <= 2100 and re.search(r"\b\d{1,2}[.]\d{1,2}[.]20\d{2}\b", source):
+                    bad_reason = "looks like a date rather than a monetary amount"
+            elif name == "tax_year" and expected_tax_year and value != expected_tax_year:
+                bad_reason = f"does not match the selected tax year {expected_tax_year}"
+            elif name in text_names:
+                text = str(value or "").strip()
+                boilerplate = ("hiermit", "bestätigen", "befreit", "dass", "this certifies", "we confirm")
+                if len(text) > 80 or any(term in text.lower() for term in boilerplate):
+                    bad_reason = "looks like document boilerplate rather than an entity name"
+
+            if bad_reason:
+                field.confidence = min(field.confidence, 0.25)
+                field.confidence_level = "low"
+                field.warnings.append(f"Plausibility check: {bad_reason}.")
+                warnings.append(f"{name}: {bad_reason}; marked for review.")
+
     # ── Main Classification & Extraction Pipeline ─────────────────────────────
 
     def process_document(
@@ -1411,6 +1450,11 @@ Return a JSON object with:
                 except Exception as exc:
                     logger.warning("Gemini AI extraction encountered error; using deterministic fallback: %s", exc)
                     warnings.append(f"AI extraction unavailable: {str(exc)}")
+
+        self._apply_plausibility_guards(fields, warnings, expected_tax_year)
+        if doc_type == "salary_certificate" and not any(key in fields for key in ("gross_salary", "net_salary")):
+            conf = min(conf, 0.40)
+            warnings.append("No usable salary amounts were extracted. Upload a clearer, complete photo and review manually.")
 
         return ExtractionResult(
             document_type=doc_type,

@@ -8,7 +8,7 @@ from pathlib import Path
 import json
 
 # We test the engine in isolation – mock the DB rule loader
-from app.services.tax_engine_service import TaxCalculationEngine, TaxRuleLoader, TaxRuleNotFoundError
+from app.services.tax_engine_service import TaxCalculationEngine, TaxRuleLoader, TaxRuleNotFoundError, _adapt_profile
 
 
 def _load_ruleset(canton: str, year: int):
@@ -157,6 +157,52 @@ class TestFullCalculation:
         assert result.results_dict["cantonal_income_tax"] > 0
         assert result.results_dict["municipal_income_tax"] > 0
         assert len(result.breakdown_list) > 0
+
+
+class TestStagingRegressionFixes:
+    """Regression coverage for customer-reported calculation defects."""
+
+    def test_net_salary_box_11_overrides_gross_salary(self, zh_rules_2025):
+        class Profile:
+            personal_data = {}
+            income_data = {"gross_salary": 85000, "net_salary": 74200}
+            wealth_data = {}
+            deductions_data = {}
+            liabilities_data = {}
+            securities = []
+            real_estate = []
+
+        class Return:
+            id = "test"
+            canton_code = "ZH"
+            municipality_code = "261"
+            tax_year = 2025
+
+        adapted = _adapt_profile(Profile(), zh_rules_2025, Return())
+        assert adapted.gross_employment_income == Decimal("74200")
+        assert adapted.net_salary == Decimal("74200")
+
+    def test_taxable_income_is_rounded_down_to_full_hundreds(self, zh_rules_2025):
+        engine = TaxCalculationEngine(zh_rules_2025)
+
+        class Profile:
+            personal_data = {"marital_status": "single"}
+            income_data = {"net_salary": 74299}
+            wealth_data = {}
+            deductions_data = {"pillar3a_total": 0}
+            liabilities_data = {}
+            securities = []
+            real_estate = []
+
+        class Return:
+            id = "test"
+            canton_code = "ZH"
+            municipality_code = "261"
+            tax_year = 2025
+
+        result = engine.calculate(Profile(), Return())
+        assert result.canton_taxable_income % Decimal("100") == Decimal("0")
+        assert result.federal_taxable_income % Decimal("100") == Decimal("0")
 
     def test_negative_income_clamped_to_zero(self, zh_rules_2025):
         """When deductions > income, taxable income is 0, not negative."""
@@ -503,5 +549,44 @@ class TestMilestone2Requirements:
         assert res.estimate_label == "ca. CHF"
         assert res.total_tax_display.startswith("« ca. CHF")
         assert res.total_tax_display.endswith("»")
+
+    def test_non_security_assets_are_not_silently_dropped(self, zh_rules_2025):
+        """Cash, vehicles, surrender values, and listed other assets form taxable wealth."""
+        engine = TaxCalculationEngine(zh_rules_2025)
+
+        class AssetProfile:
+            personal_data = {"marital_status": "single"}
+            income_data = {"net_salary": 80000}
+            wealth_data = {
+                "cash_value": 12000,
+                "gold_value": 8000,
+                "life_insurance_value": 15000,
+                "vehicles": [{"vehicle_type": "car", "value": 10000}],
+                "other_assets": [{"description": "Art", "value": 5000}],
+            }
+            deductions_data = {}
+            liabilities_data = {}
+
+        class TR:
+            canton_code = "ZH"
+            municipality_code = "261"
+            municipality_name = "Zürich"
+            tax_year = 2025
+
+        normalized = _adapt_profile(AssetProfile(), rules=zh_rules_2025)
+        assert normalized.other_assets == Decimal("50000")
+
+    def test_public_transport_without_actual_ticket_cost_is_not_estimated(self):
+        """A route alone is not evidence of a deductible public-transport price."""
+        from app.services.commuting_service import CommutingService
+
+        result = CommutingService().calculate_deduction(
+            canton_code="ZH",
+            transport_method="public_transport",
+            distance_km_one_way=20,
+            public_transport_subscription_chf=None,
+        )
+        assert result.raw_annual_expense_chf == 0
+        assert result.cantonal_deduction_chf == 0
 
 

@@ -197,7 +197,7 @@ export function AiSubmissionGuide({ taxReturnId, onSelectTab, onOpenChatWithProm
                     Einreichungs-Checkliste
                   </CardTitle>
                   <CardDescription className="text-xs">
-                    Erfülle alle Pflichtschritte, um die amtlichen Unterlagen herunterzuladen
+                    Erfülle alle Pflichtschritte, um dein Dossier herunterzuladen
                   </CardDescription>
                 </div>
                 <Badge variant="outline" className="text-xs">
@@ -239,12 +239,12 @@ export function AiSubmissionGuide({ taxReturnId, onSelectTab, onOpenChatWithProm
             </CardContent>
           </Card>
 
-          {/* Official Cantonal Submission Guide */}
+          {/* Canton-specific filing guidance; this is not a filing confirmation. */}
           <Card className="bg-slate-50/60 border-slate-200">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                Amtliche Einreichungshinweise ({guide.canton_name})
+                Hinweise zur Einreichung ({guide.canton_name})
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -259,7 +259,7 @@ export function AiSubmissionGuide({ taxReturnId, onSelectTab, onOpenChatWithProm
                   className="text-xs text-primary border-emerald-200 hover:bg-emerald-50"
                 >
                   <Download className="h-3.5 w-3.5 mr-1 text-primary" />
-                  eCH-0119 / eCH-0196 XML
+                  eCH-0119 v4 XML
                 </Button>
                 <Button
                   size="sm"

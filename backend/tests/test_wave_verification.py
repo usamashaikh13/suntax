@@ -441,6 +441,7 @@ async def test_pdf_export_language_endpoint_and_image_attachments_in_dossier(
         municipality_name="Zürich",
         tax_year=2025,
         status="calculated",
+        payment_status="paid",
     )
     tp = TaxProfile(
         id="wave-export-prof-1",

@@ -53,6 +53,22 @@ const CANTON_NAMES: Record<string, string> = {
   VS: 'Wallis', NE: 'Neuenburg', GE: 'Genf', JU: 'Jura',
 }
 
+function isValidStartBirthDate(value: string) {
+  const [year = 0, month = 0, day = 0] = value.split('-').map(Number)
+  const candidate = new Date(year, (month || 1) - 1, day || 0)
+  const today = new Date()
+  if (!year || !month || !day || candidate.getFullYear() !== year || candidate.getMonth() !== month - 1 || candidate.getDate() !== day || candidate >= today) return false
+  const age = today.getFullYear() - year - (today < new Date(today.getFullYear(), month - 1, day) ? 1 : 0)
+  return age >= 18 && age <= 120
+}
+
+function isValidStartAhv(value: string) {
+  const digits = value.replace(/\D/g, '')
+  if (!/^756\d{10}$/.test(digits)) return false
+  const total = [...digits.slice(0, 12)].reduce((sum, digit, index) => sum + Number(digit) * (index % 2 === 0 ? 1 : 3), 0)
+  return Number(digits[12]) === (10 - (total % 10)) % 10
+}
+
 export type FlowStep = 'start' | 'documents' | 'questions' | 'complete' | 'review' | 'submit'
 
 interface StepConfig {
@@ -124,8 +140,8 @@ const STEPS_CONFIG: StepConfig[] = [
     titleEn: 'Confirm and submit',
     shortLabelDe: 'Einreichen',
     shortLabelEn: 'Submit',
-    subtitleDe: 'Rechtsgültige Bestätigung nach Art. 110 & 113 DBG, Bezahlung CHF 39 und offizieller eCH-0119 Export.',
-    subtitleEn: 'Legally binding declaration under Art. 110 & 113 DBG, CHF 39 fee, and official eCH-0119 export.',
+    subtitleDe: 'Bestätigung deiner Angaben, Bezahlung CHF 39 und Exportdaten im eCH-0119-Format.',
+    subtitleEn: 'Confirm your details, pay CHF 39, and download eCH-0119-format export data.',
   },
 ]
 
@@ -141,6 +157,7 @@ export default function TaxReturnDetailPage() {
   const [documents, setDocuments] = useState<Document[]>([])
   const [calculation, setCalculation] = useState<any>(null)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
 
   // Six-step state
   const [currentStep, setCurrentStep] = useState<FlowStep>('start')
@@ -158,15 +175,17 @@ export default function TaxReturnDetailPage() {
     default_name: string
     municipalities: Array<{ bfs: string; name: string; canton: string }>
   } | null>(null)
+  const [startSelectedBfs, setStartSelectedBfs] = useState('')
   const [startCivilStatus, setStartCivilStatus] = useState<string>('single')
   const [startKids, setStartKids] = useState<number>(0)
   const [startDob, setStartDob] = useState<string>('')
   const [startAhv, setStartAhv] = useState<string>('')
-  const [startFit, setStartFit] = useState<[boolean, boolean, boolean]>([true, true, true])
+  const [startFit, setStartFit] = useState<boolean[]>([true, true, true, false])
   const [savingStart, setSavingStart] = useState(false)
 
   // Load tax return & profile
   const loadData = async (isBackgroundPoll = false) => {
+    if (!isBackgroundPoll) setLoadError(false)
     try {
       const [trResult, docsResult] = await Promise.allSettled([
         api.taxReturns.get(id),
@@ -211,6 +230,7 @@ export default function TaxReturnDetailPage() {
       }
     } catch {
       if (!isBackgroundPoll) {
+        setLoadError(true)
         toast({
           title: isGerman ? 'Steuererklärung konnte nicht geladen werden' : 'Could not load tax return',
           variant: 'destructive',
@@ -279,22 +299,46 @@ export default function TaxReturnDetailPage() {
       setStartPlzLoading(true)
       cantonsApi
         .lookupPlz(startPlz.trim())
-        .then(res => setStartPlzResult(res))
-        .catch(() => setStartPlzResult(null))
+        .then(res => {
+          setStartPlzResult(res)
+          setStartSelectedBfs(res.default_bfs || res.municipalities?.[0]?.bfs || '')
+        })
+        .catch(() => {
+          setStartPlzResult(null)
+          setStartSelectedBfs('')
+        })
         .finally(() => setStartPlzLoading(false))
     } else {
       setStartPlzResult(null)
+      setStartSelectedBfs('')
     }
   }, [startPlz])
 
   // Handle saving Step 1
   const handleSaveStart = async () => {
-    if (!startFit[0] || !startFit[1] || !startFit[2]) {
+    if (!startFit.every(Boolean)) {
       toast({
         title: isGerman ? 'Nicht unterstützter Steuerfall' : 'Unsupported tax scenario',
         description: isGerman
-          ? `${BRAND.name} unterstützt aktuell nur unselbstständig Erwerbstätige und Rentner ohne ausserkantonale Liegenschaften.`
-          : `${BRAND.name} currently supports only employed persons and pensioners without out-of-canton properties.`,
+          ? `${BRAND.name} unterstützt aktuell nur Angestellte und Rentner ohne Wohneigentum oder komplexe Liegenschaften.`
+          : `${BRAND.name} currently supports employed persons and pensioners without home ownership or complex properties.`,
+        variant: 'destructive',
+      })
+      return
+    }
+
+    if (startDob && !isValidStartBirthDate(startDob)) {
+      toast({
+        title: isGerman ? 'Geburtsdatum prüfen' : 'Check date of birth',
+        description: isGerman ? 'Gib ein gültiges vergangenes Geburtsdatum mit Tag, Monat und Jahr ein.' : 'Enter a valid past date using day, month, and year.',
+        variant: 'destructive',
+      })
+      return
+    }
+    if (startAhv && !isValidStartAhv(startAhv)) {
+      toast({
+        title: isGerman ? 'AHV-Nummer prüfen' : 'Check AHV number',
+        description: isGerman ? 'Die AHV-Nummer muss mit 756 beginnen und eine gültige Prüfziffer haben.' : 'The AHV number must start with 756 and have a valid checksum.',
         variant: 'destructive',
       })
       return
@@ -303,13 +347,15 @@ export default function TaxReturnDetailPage() {
     setSavingStart(true)
     try {
       const existingPersonal = profile?.personal_data || {}
+      const selectedMunicipality = startPlzResult?.municipalities.find(m => m.bfs === startSelectedBfs)
       await api.taxProfile.update(id, {
         personal_data: {
           ...existingPersonal,
           postal_code: startPlz || (existingPersonal as any)?.postal_code || (existingPersonal as any)?.address_zip,
           marital_status: startCivilStatus,
           children_count: startKids,
-          canton_code: startPlzResult?.default_canton || taxReturn?.canton_code,
+          canton_code: selectedMunicipality?.canton || startPlzResult?.default_canton || taxReturn?.canton_code,
+          ...(selectedMunicipality ? { municipality_code: selectedMunicipality.bfs, municipality_name: selectedMunicipality.name } : {}),
           ...(startDob ? { date_of_birth: startDob } : {}),
           ...(startAhv ? { ahv_number: startAhv } : {}),
         },
@@ -348,13 +394,25 @@ export default function TaxReturnDetailPage() {
       <div className="flex flex-col items-center justify-center min-h-[350px] gap-3 text-slate-800">
         <AlertCircle className="h-9 w-9 text-red-600" />
         <p className="text-sm font-bold">
-          {isGerman ? 'Steuererklärung nicht gefunden.' : 'Tax return not found.'}
+          {loadError
+            ? (isGerman ? 'Der Server ist noch nicht bereit.' : 'The server is still getting ready.')
+            : (isGerman ? 'Steuererklärung nicht gefunden.' : 'Tax return not found.')}
         </p>
-        <Button asChild variant="outline" size="sm">
+        {loadError && (
+          <>
+            <p className="text-xs text-slate-500 text-center max-w-sm">
+              {isGerman ? 'Bei einem Kaltstart kann das Laden bis zu zwei Minuten dauern. Bitte versuche es erneut.' : 'A cold start can take up to two minutes. Please try again.'}
+            </p>
+            <Button variant="outline" size="sm" onClick={() => { setLoading(true); loadData(false) }}>
+              {isGerman ? 'Erneut versuchen' : 'Try again'}
+            </Button>
+          </>
+        )}
+        {!loadError && <Button asChild variant="outline" size="sm">
           <Link href="/tax-returns">
             {isGerman ? 'Zurück zur Übersicht' : 'Back to overview'}
           </Link>
-        </Button>
+        </Button>}
       </div>
     )
   }
@@ -365,7 +423,7 @@ export default function TaxReturnDetailPage() {
 
   // Next disabled logic and clear hints
   const hasReadingDocs = documents.some(d => d.processing_status === 'processing' || d.processing_status === 'queued')
-  const isFit = startFit[0] && startFit[1] && startFit[2]
+  const isFit = startFit.every(Boolean)
 
   let nextDisabled = false
   let nextDisabledHint = ''
@@ -540,7 +598,7 @@ export default function TaxReturnDetailPage() {
                   <CardDescription className="text-xs text-slate-500">
                     {isGerman
                       ? 'Daraus ermitteln wir deinen Steuerkanton und deine Wohngemeinde für die definitive Veranlagung.'
-                      : 'Determines your cantonal and municipal tax authority for the official tax assessment.'}
+                      : 'Determines the canton and municipality used for this tax-return draft.'}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="pt-4 space-y-4 text-xs">
@@ -562,12 +620,30 @@ export default function TaxReturnDetailPage() {
                     </div>
 
                     {startPlzResult && (
-                      <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-emerald-950 text-xs flex items-center gap-2 mt-2">
-                        <Check className="h-4 w-4 text-emerald-700 flex-shrink-0" />
-                        <span>
-                          {isGerman ? 'Kanton' : 'Canton'}{' '}
-                          <strong>{CANTON_NAMES[startPlzResult.default_canton] || startPlzResult.default_canton} ({startPlzResult.default_canton})</strong> · {startPlzResult.municipalities.length} {isGerman ? 'Gemeinde(n)' : 'municipalities'}
-                        </span>
+                      <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-emerald-950 text-xs mt-2 space-y-2">
+                        <div className="flex items-center gap-2">
+                          <Check className="h-4 w-4 text-emerald-700 flex-shrink-0" />
+                          <span>
+                            {isGerman ? 'Kanton' : 'Canton'}{' '}
+                            <strong>{CANTON_NAMES[startPlzResult.default_canton] || startPlzResult.default_canton} ({startPlzResult.default_canton})</strong>
+                          </span>
+                        </div>
+                        {startPlzResult.municipalities.length > 1 ? (
+                          <label className="block font-semibold">
+                            {isGerman ? 'Gemeinde auswählen' : 'Choose municipality'}
+                            <select
+                              value={startSelectedBfs}
+                              onChange={e => setStartSelectedBfs(e.target.value)}
+                              className="mt-1 block w-full h-9 rounded-lg border border-emerald-300 bg-white px-2 text-slate-800 font-medium"
+                            >
+                              {startPlzResult.municipalities.map(m => (
+                                <option key={m.bfs} value={m.bfs}>{m.name} (BFS {m.bfs})</option>
+                              ))}
+                            </select>
+                          </label>
+                        ) : (
+                          <span className="block pl-6">{startPlzResult.default_name}</span>
+                        )}
                       </div>
                     )}
                   </div>
@@ -656,8 +732,8 @@ export default function TaxReturnDetailPage() {
                   </CardTitle>
                   <CardDescription className="text-xs text-slate-500">
                     {isGerman
-                      ? 'Diese Angaben sind für den offiziellen Steuer-Export (eCH-0119) und den PDF-Auszug erforderlich.'
-                      : 'Required for official cantonal tax export (eCH-0119) and the PDF tax summary.'}
+                      ? 'Diese Angaben werden für den eCH-0119-Datenexport und dein PDF-Dossier benötigt.'
+                      : 'Required for the eCH-0119-format data export and your PDF dossier.'}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="pt-4">
@@ -666,12 +742,31 @@ export default function TaxReturnDetailPage() {
                       <label className="font-bold text-slate-800 block text-xs">
                         {isGerman ? 'Geburtsdatum' : 'Date of Birth'}
                       </label>
-                      <Input
-                        type="date"
-                        value={startDob}
-                        onChange={e => setStartDob(e.target.value)}
-                        className="h-10 text-xs font-mono font-medium bg-white rounded-xl border-slate-300 focus:border-[#1E7B52]"
-                      />
+                      <div className="grid grid-cols-3 gap-2">
+                        {(['day', 'month', 'year'] as const).map(part => {
+                          const [year = '', month = '', day = ''] = startDob.split('-')
+                          const value = part === 'day' ? day : part === 'month' ? month : year
+                          const placeholder = part === 'day' ? (isGerman ? 'Tag' : 'Day') : part === 'month' ? (isGerman ? 'Monat' : 'Month') : (isGerman ? 'Jahr' : 'Year')
+                          return (
+                            <Input
+                              key={part}
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={part === 'year' ? 4 : 2}
+                              value={value}
+                              onChange={e => {
+                                const clean = e.target.value.replace(/\D/g, '')
+                                const next = { day, month, year, [part]: clean }
+                                setStartDob(`${next.year}-${next.month}-${next.day}`)
+                              }}
+                              placeholder={placeholder}
+                              aria-label={placeholder}
+                              className="h-10 text-xs font-mono font-medium bg-white rounded-xl border-slate-300 focus:border-[#1E7B52]"
+                            />
+                          )
+                        })}
+                      </div>
+                      <p className="text-[11px] text-slate-500">{isGerman ? 'z. B. 17.05.1968' : 'e.g. 17.05.1968'}</p>
                     </div>
                     <div className="space-y-1.5">
                       <label className="font-bold text-slate-800 block text-xs">
@@ -716,6 +811,10 @@ export default function TaxReturnDetailPage() {
                       de: 'Mein Lohn wird nicht an der Quelle besteuert',
                       en: 'My salary is not taxed at source (withholding tax)',
                     },
+                    {
+                      de: 'Ich besitze kein Haus und keine Wohnung',
+                      en: 'I do not own a house or apartment',
+                    },
                   ].map((crit, idx) => (
                     <label
                       key={idx}
@@ -725,7 +824,7 @@ export default function TaxReturnDetailPage() {
                         type="checkbox"
                         checked={startFit[idx]}
                         onChange={e => {
-                          const copy: [boolean, boolean, boolean] = [...startFit]
+                          const copy = [...startFit]
                           copy[idx] = e.target.checked
                           setStartFit(copy)
                         }}
@@ -743,8 +842,8 @@ export default function TaxReturnDetailPage() {
                       <div>
                         <strong>{isGerman ? 'Nicht unterstützter Fall:' : 'Unsupported scenario:'}</strong>{' '}
                         {isGerman
-                          ? `Für Selbstständigkeit, ausserkantonale Liegenschaften oder Quellensteuer ist ${BRAND.name} aktuell noch nicht freigegeben. Wir erheben dafür keine Gebühr.`
-                          : `${BRAND.name} is not yet certified for self-employment, out-of-canton properties, or source tax. No fee is charged.`}
+                          ? `Für Selbstständigkeit, Wohneigentum, ausserkantonale Liegenschaften oder Quellensteuer ist ${BRAND.name} aktuell noch nicht verfügbar. Wir erheben dafür keine Gebühr.`
+                          : `${BRAND.name} is not yet available for self-employment, home ownership, out-of-canton properties, or source tax. No fee is charged.`}
                       </div>
                     </div>
                   )}

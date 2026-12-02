@@ -289,7 +289,7 @@ class TaxProfile:
     has_canteen: bool = False                          # Lohnausweis Box G (Kantine / Lunch-Check -> reduced meal deduction)
     has_pillar2: bool = True                           # Determines whether health prem cap gets +50% uplift
     commute_mode: str = "pt"                           # "bike" | "car" | "pt" | "foot"
-    car_reason: Optional[str] = None                   # None | "noov" | "time" | "shift" | "health" | "none"
+    car_reason: Optional[str] = None                   # None | "noov" | "time" | "employer" | "health" | "none"
     commute_alternative_oev: Decimal = Decimal("0")    # Fallback ÖV price when car chosen without qualifying reason
     commute_km_per_day: Decimal = Decimal("0")         # km/day (round trip)
     working_days: int = 240                            # default standard 240 days
@@ -308,7 +308,7 @@ class TaxProfile:
     # --- Addendum 1 Deductions & Rollout Fields ---
     pillar3a_catchup: Decimal = Decimal("0")           # Retroactive Pillar 3a catch-up (from 2026, max 7'258)
     education_expenses: Decimal = Decimal("0")         # Continuing education / retraining
-    meal_type: str = "out"                             # "out" | "cheap" | "shift" | "none"
+    meal_type: str = "out"                             # "out" | "cheap" | "none"
     commute_spouse: Decimal = Decimal("0")             # Partner 2 commuting costs when married
 
 
@@ -354,6 +354,18 @@ def _fed_chf(value: Decimal) -> CHFDecimal:
     if value <= _ZERO:
         return _ZERO
     rounded = (value / _CENT).quantize(Decimal("1"), rounding=ROUND_DOWN) * _CENT
+    return CHFDecimal(str(rounded))
+
+
+def _taxable_income_chf(value: Decimal) -> CHFDecimal:
+    """Swiss taxable income is assessed in full CHF 100 increments.
+
+    Keep this separate from monetary rounding: tax amounts still use the
+    five-rappen rules above, while the assessment base is rounded down.
+    """
+    if value <= _ZERO:
+        return _ZERO
+    rounded = (value / Decimal("100")).quantize(Decimal("1"), rounding=ROUND_DOWN) * Decimal("100")
     return CHFDecimal(str(rounded))
 
 
@@ -874,7 +886,14 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
         except Exception:
             return Decimal("0")
 
-    gross_emp = _val(
+    # The Swiss salary certificate's relevant figure for this return is the
+    # net salary (Lohnausweis, Ziffer 11).  Older records may only contain a
+    # gross/employment value, so retain it as a backwards-compatible fallback
+    # rather than silently taxing both figures.
+    reported_net_salary = _val(
+        income.get("net_salary") or income.get("net_employment_income")
+    )
+    gross_emp = reported_net_salary if reported_net_salary > Decimal("0") else _val(
         income.get("total_employment_income")
         or income.get("gross_salary")
         or income.get("employment_income")
@@ -934,6 +953,25 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
             else:
                 re_val += _val(r)
 
+    # Taxable assets that are not held in a bank account or security.  These
+    # remain separate from Pillar 2/3a capital (which is not freely taxable
+    # wealth) and are deliberately summed from structured profile values.
+    other_asset_val = (
+        _val(wealth.get("cash") or wealth.get("cash_value"))
+        + _val(wealth.get("gold_value") or wealth.get("precious_metals_value"))
+        + _val(wealth.get("inheritance_gift_value"))
+    )
+    life_insurance_val = _val(wealth.get("life_insurance_value"))
+    vehicle_val = Decimal("0")
+    for vehicle in wealth.get("vehicles") or []:
+        vehicle_val += _val(vehicle.get("value") if isinstance(vehicle, dict) else vehicle)
+    listed_other_assets = Decimal("0")
+    for asset in wealth.get("other_assets") or []:
+        listed_other_assets += _val(
+            (asset.get("value") or asset.get("value_chf")) if isinstance(asset, dict) else asset
+        )
+    other_asset_val += life_insurance_val + vehicle_val + listed_other_assets
+
     mortgage = _val(
         liabilities.get("total_mortgage_debt")
         or liabilities.get("mortgages")
@@ -967,11 +1005,7 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
     )
     prof_exp = _val(deductions.get("professional_expenses"))
 
-    net_salary = _val(
-        income.get("net_salary")
-        or income.get("net_employment_income")
-        or (gross_emp if gross_emp > Decimal("0") else Decimal("0"))
-    )
+    net_salary = gross_emp
     has_company_car = bool(
         income.get("has_company_car")
         or income.get("box_f")
@@ -996,7 +1030,7 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
     home_office_days = int(deductions.get("home_office_days") or 0)
     holidays = int(deductions.get("holidays") or 0)
     meal_type_raw = str(deductions.get("meal_type") or personal.get("meal_type") or "").lower()
-    meal_type = meal_type_raw if meal_type_raw in ("out", "cheap", "shift", "none") else ("cheap" if has_canteen else "out")
+    meal_type = meal_type_raw if meal_type_raw in ("out", "cheap", "none") else ("cheap" if has_canteen else "out")
     pillar3a_catchup = _val(deductions.get("pillar3a_catchup"))
     education_expenses = _val(deductions.get("education_expenses") or deductions.get("education"))
     commute_spouse = _val(deductions.get("commute_spouse") or deductions.get("commuting_spouse"))
@@ -1035,7 +1069,15 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
     if kid_alimony_flag_val <= Decimal("0") and str(deductions.get("alimony_received_flag") or "").lower() == "other":
         kid_alimony_flag_val = _val(deductions.get("alimony_paid"))
     car_reason_present = "car_reason" in deductions or "car_reason" in personal
-    car_reason_val = str(deductions.get("car_reason") or personal.get("car_reason") or "").strip().lower() if car_reason_present else None
+    supplied_car_reason = str(deductions.get("car_reason") or personal.get("car_reason") or "").strip().lower()
+    valid_car_reasons = {"noov", "time", "employer", "health"}
+    # A car deduction requires a recognised reason.  Deprecated values (for
+    # example "shift") must not keep the deduction alive in saved profiles.
+    car_reason_val = (
+        supplied_car_reason
+        if supplied_car_reason in valid_car_reasons
+        else ("none" if commute_mode == "car" or car_reason_present else None)
+    )
     support_exp = _val(deductions.get("support_expenses"))
     num_supp = int(deductions.get("num_supported_persons") or personal.get("num_supported_persons") or (1 if support_exp > 0 else 0))
 
@@ -1095,7 +1137,7 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
         bank_accounts_balance=bank_bal,
         securities_tax_value=sec_val,
         real_estate_tax_value=re_val,
-        other_assets=Decimal("0"),
+        other_assets=other_asset_val,
         mortgage_balance=mortgage,
         other_liabilities=_val(liabilities.get("other_liabilities")),
         net_salary=net_salary,
@@ -1106,7 +1148,7 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
         car_reason=car_reason_val,
         commute_alternative_oev=_val(deductions.get("commute_alternative_oev") or deductions.get("oev_alternative")),
         commute_km_per_day=commute_km,
-        working_days=int(deductions.get("working_days") or 240),
+        working_days=max(0, min(int(deductions.get("working_days") or 240), 240)),
         home_office_days=home_office_days,
         holidays=holidays,
         confession=confession,
@@ -1255,12 +1297,12 @@ class TaxCalculationEngine:
         canton_ded_total, canton_ded_list, canton_dmap = self._compute_deductions_for_level(
             profile, rules, "canton", gross_income, is_married
         )
-        canton_taxable_income = max(_chf(gross_income - canton_ded_total), _ZERO)
+        canton_taxable_income = max(_taxable_income_chf(gross_income - canton_ded_total), _ZERO)
 
         federal_ded_total, federal_ded_list, federal_dmap = self._compute_deductions_for_level(
             profile, rules, "federal", gross_income, is_married
         )
-        federal_taxable_income = max(_chf(gross_income - federal_ded_total), _ZERO)
+        federal_taxable_income = max(_taxable_income_chf(gross_income - federal_ded_total), _ZERO)
 
         # Record Canton deductions in line-item audit trail
         for item in canton_ded_list:

@@ -36,6 +36,8 @@ export default function NewTaxReturnPage() {
   const [eligibility, setEligibility] = useState({
     isEmployedOrPensioner: true,
     isSourceTaxed: false,
+    ownsHomeOrApartment: false,
+    ownershipConfirmed: false,
     hasRentedOrForeignProperty: false,
     isSelfEmployed: false,
   })
@@ -122,6 +124,8 @@ export default function NewTaxReturnPage() {
   const isEligible =
     eligibility.isEmployedOrPensioner &&
     !eligibility.isSourceTaxed &&
+    eligibility.ownershipConfirmed &&
+    !eligibility.ownsHomeOrApartment &&
     !eligibility.hasRentedOrForeignProperty &&
     !eligibility.isSelfEmployed
 
@@ -201,7 +205,7 @@ export default function NewTaxReturnPage() {
           </Badge>
           <span className="text-xs text-slate-400">•</span>
           <span className="text-xs text-slate-500 font-medium">
-            {isGerman ? 'Offizielle ESTV-Regeln' : 'Official ESTV rules'}
+            {isGerman ? 'Regelbasierte Steuerschätzung' : 'Rules-based tax estimate'}
           </span>
         </div>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-[#14181F] tracking-tight">
@@ -468,8 +472,8 @@ export default function NewTaxReturnPage() {
           </CardTitle>
           <CardDescription className="text-xs text-slate-500">
             {isGerman
-              ? 'Wir unterstützen Angestellte, Rentner und selbstbewohnte Eigenheime.'
-              : 'We support employed persons, retirees, and owner-occupied homes.'}
+              ? 'Aktuell unterstützt SunTax Angestellte und Rentner ohne Wohneigentum oder komplexe Liegenschaften.'
+              : 'SunTax currently supports employed persons and retirees without home ownership or complex property.'}
           </CardDescription>
         </CardHeader>
 
@@ -496,11 +500,21 @@ export default function NewTaxReturnPage() {
               goodVal: false,
             },
             {
+              id: 'ownsHomeOrApartment',
+              labelDe: 'Besitzt du ein Haus oder eine Wohnung?',
+              labelEn: 'Do you own a house or apartment?',
+              descDe: 'Für Wohneigentum fehlen in dieser Version noch Eigenmietwert, Hypothekarzinsen und Unterhaltskosten.',
+              descEn: 'This version does not yet collect imputed rental value, mortgage interest, or maintenance costs.',
+              val: eligibility.ownsHomeOrApartment,
+              setVal: (v: boolean) => setEligibility(e => ({ ...e, ownsHomeOrApartment: v, ownershipConfirmed: true })),
+              goodVal: false,
+            },
+            {
               id: 'hasRentedOrForeignProperty',
               labelDe: 'Besitzt du vermietete Liegenschaften oder Liegenschaften im Ausland / anderen Kanton?',
               labelEn: 'Do you own rented properties or real estate abroad / in other cantons?',
-              descDe: 'Selbstbewohntes Wohneigentum im Wohnkanton ist voll unterstützt.',
-              descEn: 'Owner-occupied property in your home canton is fully supported.',
+              descDe: 'Vermietete oder ausserkantonale Liegenschaften werden aktuell nicht unterstützt.',
+              descEn: 'Rented or out-of-canton properties are not currently supported.',
               val: eligibility.hasRentedOrForeignProperty,
               setVal: (v: boolean) => setEligibility(e => ({ ...e, hasRentedOrForeignProperty: v })),
               goodVal: false,
@@ -565,8 +579,8 @@ export default function NewTaxReturnPage() {
               <div>
                 <span className="font-bold">{isGerman ? 'Aktuell noch nicht unterstützt:' : 'Currently not supported:'}</span>{' '}
                 {isGerman
-                  ? `${BRAND.name} unterstützt derzeit ausschliesslich Angestellte und Rentner ohne ausserkantonale Liegenschaften oder Quellensteuer. Diese komplexen Szenarien kommen bald!`
-                  : `${BRAND.name} currently supports only employed persons and retirees without out-of-canton properties or withholding tax. Extended scenarios coming soon!`}
+                  ? `${BRAND.name} unterstützt derzeit Angestellte und Rentner ohne Wohneigentum, vermietete/ausserkantonale Liegenschaften oder Quellensteuer. Diese komplexen Szenarien kommen später dazu.`
+                  : `${BRAND.name} currently supports employed persons and retirees without home ownership, rented/out-of-canton properties, or withholding tax. These complex scenarios will be added later.`}
               </div>
             </div>
           )}

@@ -28,7 +28,7 @@ export const metadata: Metadata = {
     url: `https://${BRAND.domain}`,
     siteName: BRAND.name,
     title: `${BRAND.name} – Swiss Tax Return Platform`,
-    description: 'AI-powered Swiss tax return platform for all 26 cantons',
+    description: 'Swiss tax-return preparation platform for supported cantons',
   },
   twitter: {
     card: 'summary_large_image',

@@ -236,9 +236,21 @@ export default function DashboardPage() {
     );
   }).length;
 
-  const profileCompletion = activeProfile
-    ? activeProfile.completeness_score ?? activeProfile.completion_percentage ?? 75
-    : 0;
+  const storedCompletion = Number(activeProfile?.completeness_score ?? activeProfile?.completion_percentage ?? 0)
+  const profileSignals = activeProfile
+    ? [
+        (activeProfile.personal_data as any)?.date_of_birth,
+        (activeProfile.personal_data as any)?.ahv_number,
+        (activeProfile.income_data as any)?.net_salary,
+        (activeProfile.deductions_data as any)?.pillar3a_contributions,
+        (activeProfile.wealth_data as any)?.bank_accounts?.length,
+      ].filter(Boolean).length
+    : 0
+  const documentContribution = docsUploaded ? Math.min(25, docsNeedingReview ? 15 : 25) : 0
+  const derivedCompletion = Math.min(100, profileSignals * 15 + documentContribution)
+  // Some legacy profiles persist a zero score even after documents have been
+  // processed. Never display that as a complete assessment of the return.
+  const profileCompletion = Math.max(storedCompletion, derivedCompletion)
 
   const questionsRemaining = activeProfile
     ? (activeProfile.tax_questions || activeProfile.questions || []).filter(
@@ -247,7 +259,7 @@ export default function DashboardPage() {
     : 0;
 
   const calculationStatus = activeCalculation
-    ? (isGerman ? 'ESTV berechnet' : 'ESTV Calculated')
+    ? (isGerman ? 'SunTax-Schätzung' : 'SunTax estimate')
     : docsUploaded > 0
     ? (isGerman ? 'Bereit zur Berechnung' : 'Ready to Calculate')
     : (isGerman ? 'Wartet auf Belege' : 'Awaiting Documents');
@@ -325,7 +337,7 @@ export default function DashboardPage() {
   const liabData = (activeProfile?.liabilities_data || activeProfile?.liabilities || {}) as Record<string, any>;
 
   const grossIncome =
-    incData.employment_income || incData.gross_salary || incData.total_employment_income || 0;
+    incData.net_salary || incData.net_employment_income || incData.employment_income || incData.gross_salary || incData.total_employment_income || 0;
 
   const totalDeductions =
     (dedData.pillar3a_contributions || 0) +
@@ -375,7 +387,7 @@ export default function DashboardPage() {
             </h2>
             <p className="text-sm text-slate-300 max-w-xl leading-relaxed">
               {isGerman
-                ? 'Lade deine Steuerdokumente hoch, um Beträge automatisch auszulesen, Abzüge zu optimieren und deine Steuerrechnung für jeden Schweizer Kanton deterministisch zu berechnen.'
+                ? 'Lade deine Steuerdokumente hoch, um Beträge automatisch auszulesen, Abzüge zu prüfen und deine Zürcher Steuerrechnung als unverbindliche Schätzung zu berechnen.'
                 : 'Upload your tax documents to automatically extract amounts, optimize deductions, and compute your tax liability deterministically for any Swiss canton.'}
             </p>
           </div>

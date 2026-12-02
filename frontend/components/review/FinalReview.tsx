@@ -791,14 +791,14 @@ export function FinalReview({
             <Printer className="h-4 w-4 text-[#1E7B52]" />
             <span>
               {isGerman
-                ? 'Filing per Postversand (Offizielles Schweizer Verfahren)'
-                : 'Postal Filing Procedure (Official Swiss Method)'}
+                ? 'Einreichung per Postversand'
+                : 'Postal filing'}
             </span>
           </CardTitle>
           <CardDescription className="text-xs text-slate-500">
             {isGerman
-              ? `Das elektronische Filing für Drittanbieter wird im Kanton Zürich aktuell schrittweise eingeführt. Die amtliche Einreichung erfolgt via ausgedrucktem, unterschriebenem Dossier.`
-              : `Electronic third-party filing is currently being phased in for Canton Zurich. Official filing is conducted via printed, signed tax dossiers.`}
+                ? `Eine direkte elektronische Übermittlung an das Zürcher Steueramt ist in dieser Staging-Umgebung nicht verfügbar. Verwende das heruntergeladene Dossier nur gemäss den Anweisungen des Steueramts.`
+                : `Direct electronic transmission to the Zurich tax authority is not available in this staging environment. Use the downloaded dossier only as instructed by the tax authority.`}
           </CardDescription>
         </CardHeader>
 
@@ -844,8 +844,8 @@ export function FinalReview({
             </span>
             <p className="leading-relaxed">
               {isGerman
-                ? `${BRAND.name} finalisiert Ihr Steuerdossier gemäss Art. 110 DBG (Selbstdeklaration). Die Steuererklärung wird von uns NICHT elektronisch an das Steueramt übertragen. Bitte drucken Sie das amtliche Hauptformular aus, unterschreiben Sie es handschriftlich und senden Sie es zusammen mit dem Original-Lohnausweis per Post an das Steueramt Ihrer Wohngemeinde.`
-                : `${BRAND.name} finalizes your tax dossier according to Art. 110 DBG (self-declaration). SunTax does NOT automatically transmit your tax return to the tax authority. You must print out the official declaration form, sign it by hand, and mail it with your original salary certificate to your municipal tax office.`}
+                ? `${BRAND.name} erstellt ein persönliches Dossier für deine Prüfung. Die Steuererklärung wird von uns NICHT elektronisch an das Steueramt übertragen. Prüfe vor dem Versand die aktuellen Anweisungen deiner Wohngemeinde und nutze bei Bedarf deren Formular.`
+                : `${BRAND.name} prepares a personal dossier for your review. We do NOT automatically transmit your tax return to the tax authority. Before filing, check your municipality's current instructions and use its form where required.`}
             </p>
           </div>
 
@@ -853,7 +853,7 @@ export function FinalReview({
             <Button
               variant="outline"
               onClick={() => handleExport('pdf')}
-              disabled={Boolean(exporting)}
+              disabled={!isPaid || Boolean(exporting)}
               className="text-xs h-10 font-bold border-[#1E7B52]/30 text-[#1E7B52] hover:bg-emerald-50 rounded-xl flex items-center gap-1.5"
             >
               {exporting === 'pdf' ? (
@@ -861,13 +861,13 @@ export function FinalReview({
               ) : (
                 <Download className="h-3.5 w-3.5" />
               )}
-              {isGerman ? 'Steuererklärung als PDF herunterladen (Postversand)' : 'Download tax return PDF (postal filing)'}
+              {isGerman ? 'Dossier als PDF herunterladen' : 'Download dossier PDF'}
             </Button>
 
             <Button
               variant="outline"
               onClick={() => handleExport('xml')}
-              disabled={Boolean(exporting)}
+              disabled={!isPaid || Boolean(exporting)}
               className="text-xs h-10 font-semibold text-slate-700 hover:bg-slate-50 rounded-xl flex items-center gap-1.5"
             >
               {exporting === 'xml' ? (
@@ -881,7 +881,7 @@ export function FinalReview({
             <Button
               variant="outline"
               onClick={() => handleExport('dossier')}
-              disabled={Boolean(exporting)}
+              disabled={!isPaid || Boolean(exporting)}
               className="text-xs h-10 font-bold border-emerald-600/30 text-emerald-800 bg-emerald-50/50 hover:bg-emerald-100/60 rounded-xl flex items-center gap-1.5"
             >
               {exporting === 'dossier' ? (
@@ -892,6 +892,11 @@ export function FinalReview({
               {isGerman ? 'e-Tax Dossier (.zip mit Belegen)' : 'e-Tax Dossier (.zip with attachments)'}
             </Button>
           </div>
+          {!isPaid && (
+            <p className="text-[11px] text-slate-500">
+              {isGerman ? 'PDF, XML und ZIP werden nach bestätigter Zahlung freigeschaltet.' : 'PDF, XML, and ZIP downloads unlock after payment is confirmed.'}
+            </p>
+          )}
         </CardContent>
       </Card>
 

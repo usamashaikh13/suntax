@@ -5,7 +5,7 @@
       "id": "commute",
       "order": 1,
       "title": "Wie kommst du zur Arbeit?",
-      "subtitle": "Arbeitsort laut Lohnausweis: <Ort> · <km> km einfach",
+      "subtitle": "Gib deinen Arbeitsort und die tatsächlichen Kosten deines Arbeitswegs an.",
       "subtitle_with_workplace": "Arbeitsort laut Lohnausweis: {workplace}",
       "condition": "always",
       "deduction_key": "commuting",
@@ -100,7 +100,7 @@
         "q01_commute"
       ],
       "question": "Wie kommst du zur Arbeit?",
-      "hint": "Arbeitsort laut Lohnausweis: <Ort> · <km> km einfach",
+      "hint": "Gib deinen Arbeitsort und die tatsächlichen Kosten deines Arbeitswegs an.",
       "when": "always",
       "client_answers": [
         "ÖV",
@@ -632,7 +632,7 @@
       "id": "church",
       "order": 14,
       "title": "Bist du Mitglied einer Landeskirche?",
-      "subtitle": "Nur für die Kirchensteuer. Ohne Mitgliedschaft fällt sie weg. (married: + field for partner 2)",
+      "subtitle": "Nur für die Kirchensteuer. Ohne Mitgliedschaft fällt sie weg.",
       "subtitle_married": "Nur für die Kirchensteuer. Ohne Mitgliedschaft fällt sie weg. Für Person 2 fragen wir gleich darunter.",
       "condition": "always",
       "deduction_key": null,
@@ -675,7 +675,7 @@
         "q14_confession"
       ],
       "question": "Bist du Mitglied einer Landeskirche?",
-      "hint": "Nur für die Kirchensteuer. Ohne Mitgliedschaft fällt sie weg. (married: + field for partner 2)",
+      "hint": "Nur für die Kirchensteuer. Ohne Mitgliedschaft fällt sie weg.",
       "when": "always",
       "client_answers": [
         "Reformiert",

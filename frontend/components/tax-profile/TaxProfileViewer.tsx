@@ -38,6 +38,33 @@ interface Props {
   onNavigateTab?: (tab: string) => void;
 }
 
+type DateParts = { day: string; month: string; year: string };
+
+function parseDateParts(value: unknown): DateParts {
+  const match = String(value || '').match(/^(?:(\d{4})-(\d{2})-(\d{2})|(\d{2})\.(\d{2})\.(\d{4}))$/);
+  return match
+    ? { day: match[3] || match[6] || '', month: match[2] || match[5] || '', year: match[1] || match[4] || '' }
+    : { day: '', month: '', year: '' };
+}
+
+function isValidAdultDate(parts: DateParts) {
+  const day = Number(parts.day);
+  const month = Number(parts.month);
+  const year = Number(parts.year);
+  const candidate = new Date(year, month - 1, day);
+  const today = new Date();
+  if (!day || !month || !year || candidate.getFullYear() !== year || candidate.getMonth() !== month - 1 || candidate.getDate() !== day || candidate >= today) return false;
+  const age = today.getFullYear() - year - (today < new Date(today.getFullYear(), month - 1, day) ? 1 : 0);
+  return age >= 18 && age <= 120;
+}
+
+function isValidAhv(value: string) {
+  const digits = value.replace(/\D/g, '');
+  if (!/^756\d{10}$/.test(digits)) return false;
+  const total = [...digits.slice(0, 12)].reduce((sum, digit, index) => sum + Number(digit) * (index % 2 === 0 ? 1 : 3), 0);
+  return Number(digits[12]) === (10 - (total % 10)) % 10;
+}
+
 function DeductionSavingsHint({ amount, isGerman }: { amount?: number; isGerman: boolean }) {
   if (!amount || amount <= 0) return null;
   return (
@@ -60,6 +87,7 @@ export function TaxProfileViewer({
   const { isGerman } = useTranslation();
   const [saving, setSaving] = useState(false);
   const [localProfile, setLocalProfile] = useState<TaxProfile>(profile);
+  const [birthDate, setBirthDate] = useState(() => parseDateParts((profile.personal_data as any)?.date_of_birth || (profile.personal_data as any)?.birth_date));
   const savingsByDed = (
     calculation?.savings_analysis?.by_deduction ||
     calculation?.results?.savings_analysis?.by_deduction ||
@@ -68,6 +96,7 @@ export function TaxProfileViewer({
 
   useEffect(() => {
     setLocalProfile(profile);
+    setBirthDate(parseDateParts((profile.personal_data as any)?.date_of_birth || (profile.personal_data as any)?.birth_date));
   }, [profile]);
 
   const pData = (localProfile.personal_data || {}) as Record<string, any>;
@@ -133,11 +162,24 @@ export function TaxProfileViewer({
   };
 
   const saveChanges = async () => {
+    const ahv = String(pData.ahv_number || pData.vn || '').trim();
+    const dateSupplied = Boolean(birthDate.day || birthDate.month || birthDate.year);
+    if (dateSupplied && !isValidAdultDate(birthDate)) {
+      toast({ title: isGerman ? 'Geburtsdatum prüfen' : 'Check date of birth', description: isGerman ? 'Gib Tag, Monat und Jahr eines gültigen vergangenen Geburtsdatums ein.' : 'Enter a valid past date using day, month, and year.', variant: 'destructive' });
+      return;
+    }
+    if (ahv && !isValidAhv(ahv)) {
+      toast({ title: isGerman ? 'AHV-Nummer prüfen' : 'Check AHV number', description: isGerman ? 'Die AHV-Nummer muss mit 756 beginnen und eine gültige Prüfziffer haben.' : 'The AHV number must start with 756 and have a valid checksum.', variant: 'destructive' });
+      return;
+    }
+    const personalData = dateSupplied
+      ? { ...pData, date_of_birth: `${birthDate.year}-${birthDate.month.padStart(2, '0')}-${birthDate.day.padStart(2, '0')}` }
+      : pData;
     setSaving(true);
     try {
       await api.taxProfile.update(taxReturnId, {
         ...localProfile,
-        personal_data: pData,
+        personal_data: personalData,
         income_data: incData,
         wealth_data: {
           ...wData,
@@ -225,8 +267,8 @@ export function TaxProfileViewer({
           </CardTitle>
           <CardDescription className="text-xs text-slate-500">
             {isGerman
-              ? 'AHV-Nummer und Geburtsdatum werden für die offizielle kantonale Steuererklärung (eCH-0119) und den PDF-Auszug benötigt.'
-              : 'OASI / AHV number and date of birth are required for the official cantonal tax declaration (eCH-0119) and summary.'}
+              ? 'AHV-Nummer und Geburtsdatum werden für dein eCH-0119-Datendossier und den PDF-Auszug benötigt.'
+              : 'OASI / AHV number and date of birth are required for your eCH-0119 data dossier and PDF summary.'}
           </CardDescription>
         </CardHeader>
         <CardContent className="pt-4 space-y-3 text-xs">
@@ -245,14 +287,26 @@ export function TaxProfileViewer({
             </div>
             <div>
               <label className="text-slate-700 font-semibold block mb-1">
-                {isGerman ? 'Geburtsdatum (JJJJ-MM-TT)' : 'Date of Birth (YYYY-MM-DD)'}
+                {isGerman ? 'Geburtsdatum' : 'Date of birth'}
               </label>
-              <Input
-                type="date"
-                value={pData.date_of_birth || pData.birth_date || ''}
-                onChange={(e) => updateSectionField('personal_data', 'date_of_birth', e.target.value)}
-                className="h-8 text-xs font-mono font-medium rounded-lg"
-              />
+              <div className="grid grid-cols-3 gap-1.5">
+                {([
+                  ['day', isGerman ? 'Tag' : 'Day', 2],
+                  ['month', isGerman ? 'Monat' : 'Month', 2],
+                  ['year', isGerman ? 'Jahr' : 'Year', 4],
+                ] as const).map(([key, label, maxLength]) => (
+                  <Input
+                    key={key}
+                    inputMode="numeric"
+                    maxLength={maxLength}
+                    aria-label={label}
+                    placeholder={label}
+                    value={birthDate[key]}
+                    onChange={(e) => setBirthDate(current => ({ ...current, [key]: e.target.value.replace(/\D/g, '').slice(0, maxLength) }))}
+                    className="h-8 text-xs font-mono font-medium rounded-lg"
+                  />
+                ))}
+              </div>
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -285,17 +339,17 @@ export function TaxProfileViewer({
       </Card>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* ── 1. Weitere Einkünfte ── */}
+        {/* ── 1. Lohn & weitere Einkünfte ── */}
         <Card className="border-[#ECE8DF] bg-white rounded-2xl shadow-xs">
           <CardHeader className="bg-slate-50/70 border-b pb-3">
             <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Briefcase className="h-4 w-4 text-[#1E7B52]" />
-              <span>{isGerman ? 'Weitere Einkünfte' : 'Additional Income'}</span>
+              <span>{isGerman ? 'Lohn & weitere Einkünfte' : 'Salary & additional income'}</span>
             </CardTitle>
             <CardDescription className="text-xs text-slate-500">
               {isGerman
-                ? 'Nebenerwerb, Renten, Taggelder oder Unterhalt.'
-                : 'Secondary employment, pensions, daily allowances, or alimony.'}
+              ? 'Haupterwerb, Nebenerwerb, Renten, Taggelder oder Unterhalt.'
+                : 'Primary employment, secondary income, pensions, daily allowances, or alimony.'}
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-4 space-y-3 text-xs">
@@ -338,6 +392,39 @@ export function TaxProfileViewer({
                 />
               </div>
             </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-slate-600 font-medium">
+                  {isGerman ? 'Unterstützung bedürftiger Personen (bezahlt, CHF)' : 'Support paid to dependent relatives (CHF)'}
+                  <DeductionSavingsHint amount={savingsByDed.support_deduction} isGerman={isGerman} />
+                </label>
+                <Input
+                  type="number"
+                  value={dedData.support_expenses || ''}
+                  onChange={(e) => updateSectionField('deductions_data', 'support_expenses', parseFloat(e.target.value) || 0)}
+                  className="h-8 text-xs mt-1 rounded-lg"
+                  placeholder="0.00"
+                />
+              </div>
+              <div>
+                <label className="text-slate-600 font-medium">
+                  {isGerman ? 'Unterstützte Personen' : 'Supported persons'}
+                </label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={dedData.num_supported_persons || ''}
+                  onChange={(e) => updateSectionField('deductions_data', 'num_supported_persons', Math.max(0, parseInt(e.target.value || '0', 10) || 0))}
+                  className="h-8 text-xs mt-1 rounded-lg"
+                  placeholder="0"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-500 -mt-1">
+              {isGerman ? 'Die Berechnung prüft die gesetzlichen Mindestbeträge getrennt für Kanton und Bund.' : 'The calculation checks statutory minimum amounts separately for canton and federal tax.'}
+            </p>
 
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -409,34 +496,18 @@ export function TaxProfileViewer({
                   placeholder="0.00"
                 />
               </div>
-              {taxYear >= 2026 ? (
-                <div>
-                  <label className="text-slate-700 font-semibold block mb-1">
-                    {isGerman ? 'Säule 3a Einkauf (2026)' : 'Pillar 3a Catch-up (2026)'}
-                    <DeductionSavingsHint amount={savingsByDed.pillar3a_catchup} isGerman={isGerman} />
-                  </label>
-                  <Input
-                    type="number"
-                    value={dedData.pillar3a_catchup || ''}
-                    onChange={(e) => updateSectionField('deductions_data', 'pillar3a_catchup', parseFloat(e.target.value) || 0)}
-                    className="h-8 text-xs font-semibold rounded-lg"
-                    placeholder="0.00"
-                  />
-                </div>
-              ) : (
-                <div>
-                  <label className="text-slate-700 font-semibold block mb-1">
-                    {isGerman ? 'Einkauf Pensionskasse (2. Säule)' : 'Pension Fund Buy-in (2nd Pillar)'}
-                  </label>
-                  <Input
-                    type="number"
-                    value={dedData.pension_buyin || ''}
-                    onChange={(e) => updateSectionField('deductions_data', 'pension_buyin', parseFloat(e.target.value) || 0)}
-                    className="h-8 text-xs font-semibold rounded-lg"
-                    placeholder="0.00"
-                  />
-                </div>
-              )}
+              <div>
+                <label className="text-slate-700 font-semibold block mb-1">
+                  {isGerman ? 'Einkauf Pensionskasse (2. Säule)' : 'Pension Fund Buy-in (2nd Pillar)'}
+                </label>
+                <Input
+                  type="number"
+                  value={dedData.pension_buyin || ''}
+                  onChange={(e) => updateSectionField('deductions_data', 'pension_buyin', parseFloat(e.target.value) || 0)}
+                  className="h-8 text-xs font-semibold rounded-lg"
+                  placeholder="0.00"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -537,8 +608,8 @@ export function TaxProfileViewer({
               <Coins className="h-4 w-4 text-[#1E7B52]" />
               <span>
                 {isGerman
-                  ? 'Wertschriften- und Guthabenverzeichnis (eCH-0196)'
-                  : 'Securities and Bank Accounts Register (eCH-0196)'}
+                  ? 'Wertschriften- und Guthabenverzeichnis'
+                  : 'Securities and Bank Accounts Register'}
               </span>
             </CardTitle>
             <CardDescription className="text-xs text-slate-500 mt-0.5">
@@ -643,6 +714,42 @@ export function TaxProfileViewer({
               </tbody>
             </table>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* ── 4. Weitere steuerbare Vermögenswerte ── */}
+      <Card className="border-[#ECE8DF] bg-white rounded-2xl shadow-xs">
+        <CardHeader className="bg-slate-50/70 border-b pb-3">
+          <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <Coins className="h-4 w-4 text-[#1E7B52]" />
+            <span>{isGerman ? 'Weitere steuerbare Vermögenswerte' : 'Other taxable assets'}</span>
+          </CardTitle>
+          <CardDescription className="text-xs text-slate-500">
+            {isGerman ? 'Nur Werte per 31. Dezember eintragen, die noch nicht im Wertschriftenverzeichnis stehen.' : 'Enter only 31 December values not already included in the securities register.'}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="pt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div>
+            <label className="text-slate-700 font-semibold block mb-1">{isGerman ? 'Bargeld (CHF)' : 'Cash (CHF)'}</label>
+            <Input type="number" value={wData.cash_value || wData.cash || ''} onChange={e => updateSectionField('wealth_data', 'cash_value', parseFloat(e.target.value) || 0)} className="h-8 text-xs rounded-lg" placeholder="0.00" />
+          </div>
+          <div>
+            <label className="text-slate-700 font-semibold block mb-1">{isGerman ? 'Gold / Edelmetalle (CHF)' : 'Gold / precious metals (CHF)'}</label>
+            <Input type="number" value={wData.gold_value || ''} onChange={e => updateSectionField('wealth_data', 'gold_value', parseFloat(e.target.value) || 0)} className="h-8 text-xs rounded-lg" placeholder="0.00" />
+          </div>
+          <div>
+            <label className="text-slate-700 font-semibold block mb-1">{isGerman ? 'Rückkaufswert Lebensversicherung (CHF)' : 'Life-insurance surrender value (CHF)'}</label>
+            <Input type="number" value={wData.life_insurance_value || ''} onChange={e => updateSectionField('wealth_data', 'life_insurance_value', parseFloat(e.target.value) || 0)} className="h-8 text-xs rounded-lg" placeholder="0.00" />
+          </div>
+          <div>
+            <label className="text-slate-700 font-semibold block mb-1">{isGerman ? 'Eigenes Auto (kein Leasing), Steuerwert CHF' : 'Owned car (not leased), taxable value CHF'}</label>
+            <Input type="number" value={(wData.vehicles || [])[0]?.value || ''} onChange={e => updateSectionField('wealth_data', 'vehicles', [{ vehicle_type: 'car', value: parseFloat(e.target.value) || 0 }])} className="h-8 text-xs rounded-lg" placeholder="0.00" />
+          </div>
+          <div>
+            <label className="text-slate-700 font-semibold block mb-1">{isGerman ? 'Erbschaft / Schenkung, noch vorhandener Wert (CHF)' : 'Inheritance / gift value still held (CHF)'}</label>
+            <Input type="number" value={wData.inheritance_gift_value || ''} onChange={e => updateSectionField('wealth_data', 'inheritance_gift_value', parseFloat(e.target.value) || 0)} className="h-8 text-xs rounded-lg" placeholder="0.00" />
+          </div>
+          <p className="text-[11px] text-slate-500 self-end">{isGerman ? 'Krypto bitte als eigene Position im Wertschriftenverzeichnis erfassen.' : 'Please add crypto as its own line in the securities register.'}</p>
         </CardContent>
       </Card>
     </div>

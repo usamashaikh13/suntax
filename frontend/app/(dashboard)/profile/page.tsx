@@ -231,8 +231,8 @@ export default function ProfilePage() {
                   <span className="font-semibold text-slate-800">{isGerman ? 'Schweiz (CH)' : 'Switzerland (CH)'}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500">{isGerman ? 'Amtliches Format' : 'Official Format'}</span>
-                  <span className="font-mono text-[11px] text-slate-600">eCH-0119 / eCH-0196</span>
+                  <span className="text-slate-500">{isGerman ? 'Datenformat' : 'Data format'}</span>
+                  <span className="font-mono text-[11px] text-slate-600">eCH-0119 v4.0.0</span>
                 </div>
               </div>
             </CardContent>

@@ -10,6 +10,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.validators import validate_birth_date, validate_swiss_ahv
+
 
 # ── Nested sub-schemas ────────────────────────────────────────────────────────
 
@@ -38,6 +40,26 @@ class PersonalData(BaseModel):
     spouse_ahv_number: Optional[str] = None
     spouse_date_of_birth: Optional[str] = None
     children: List[ChildData] = Field(default_factory=list)
+
+    @field_validator("date_of_birth", "spouse_date_of_birth")
+    @classmethod
+    def validate_adult_birth_date(cls, value: Optional[str]) -> Optional[str]:
+        """Reject future, malformed, and implausible adult dates at the API boundary."""
+        if value in (None, ""):
+            return value
+        if not validate_birth_date(value):
+            raise ValueError("Enter a valid past date for an adult (DD.MM.YYYY or YYYY-MM-DD).")
+        return value
+
+    @field_validator("ahv_number", "spouse_ahv_number")
+    @classmethod
+    def validate_ahv_checksum(cls, value: Optional[str]) -> Optional[str]:
+        """Validate the NAVS13 checksum whenever an AHV number is supplied."""
+        if value in (None, ""):
+            return value
+        if not validate_swiss_ahv(value):
+            raise ValueError("Enter a valid 13-digit AHV/NAVS number.")
+        return value
 
 
 class OtherIncomeItem(BaseModel):

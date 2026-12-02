@@ -243,7 +243,7 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
             '• Ausdruck zwingend schwarz auf weiss auf weissem Standardpapier (A4).\n'
             '• Dieses Barcode-Blatt muss bei der postalischen Einreichung zuoberst auf die Steuererklärung gelegt werden.\n'
             '• Das Dossier muss auf den dafür vorgesehenen Zeilen datiert und eigenhändig unterschrieben werden.\n'
-            '• Reichen Sie die erforderlichen Belege (Lohnausweis, Säule 3a, Bankauszüge) mit dem Dossier ein.',
+            '• Lege die erforderlichen Belege (Lohnausweis, Säule 3a, Bankauszüge) dem Dossier bei.',
             'PRINTING & MAILING INSTRUCTIONS (CANTON ZURICH):\n'
             '• Must be printed in high-contrast black on white on standard white A4 paper.\n'
             '• This barcode sheet must be placed at the very top of your tax return dossier.\n'
@@ -281,7 +281,7 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
         Spacer(1, 8),
         p(
             t(
-                f'Erstellt durch {brand_name} zu Ihrer Prüfung. Diese Zusammenfassung dient der Vorbereitung und dem Postversand. Die Angaben aus der gespeicherten Berechnung sind Schätzwerte.',
+                f'Erstellt durch {brand_name} zu deiner Prüfung. Diese Zusammenfassung dient der Vorbereitung und dem Postversand. Die Angaben aus der gespeicherten Berechnung sind Schätzwerte.',
                 f'Prepared by {brand_name} for your review. This summary is for preparation and postal filing. Figures from the saved calculation are estimates.',
             ),
             'small',
@@ -336,7 +336,7 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
     story.append(
         p(
             t(
-                'Dies sind Ihre Profileinträge und keine verbindliche Anerkennung von Abzügen. Fehlende Beträge werden nicht stillschweigend auf null gesetzt.',
+                'Dies sind deine Profileinträge und keine verbindliche Anerkennung von Abzügen. Fehlende Beträge werden nicht stillschweigend auf null gesetzt.',
                 'These are profile entries, not a determination of allowable deductions. Missing amounts are not assumed to be zero.',
             ),
             'small',
@@ -455,7 +455,7 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
         'SG': ('eTax.sg (sg.ch/steuern)', 'Kantonales Steueramt St. Gallen'),
         'SZ': ('eTax.sz (sz.ch/steuern)', 'Kantonales Steueramt Schwyz'),
     }
-    default_portal = (t('Offizielles kantonales Steuerportal', 'Official Cantonal Tax Portal'), f'Kantonale Steuerverwaltung {canton}')
+    default_portal = (t('Kantonales Steuerportal', 'Cantonal Tax Portal'), f'Kantonale Steuerverwaltung {canton}')
     portal_info = submission_portals.get(canton, default_portal)
 
     section(t('07  Einreichungshinweise: Selbstdeklaration (Art. 110 DBG)', '07  Filing Information: Self-Declaration (Art. 110 DBG)'))
@@ -463,13 +463,13 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
         p(
             t(
                 f'Rechtliche Grundlage: Selbstdeklaration gemäss Art. 110 DBG (Bundesgesetz über die direkte Bundessteuer). '
-                f'Dieses Dokument ist ein Deklarationsdossier und eine Berechnungshilfe zur Vorbereitung Ihrer Steuererklärung und stellt keine amtliche Steuerveranlagung dar. '
-                f'Die steuerpflichtige Person reicht die Steuererklärung eigenverantwortlich über das kantonale Portal des Kantons {canton} ein ({portal_info[0]}) '
-                f'oder unterzeichnet die Druckfassung zur postalischen Zustellung an: {portal_info[1]}. '
+                f'Dieses Dokument ist ein Deklarationsdossier und eine Berechnungshilfe zur Vorbereitung deiner Steuererklärung und stellt keine Veranlagung durch eine Steuerbehörde dar. '
+                f'Du reichst deine Steuererklärung eigenverantwortlich über das kantonale Portal des Kantons {canton} ein ({portal_info[0]}) '
+                f'oder unterzeichnest die Druckfassung zur postalischen Zustellung an: {portal_info[1]}. '
                 f'Die verbindliche Veranlagung und Festsetzung der Steuerfaktoren erfolgt ausschliesslich durch die zuständige kantonale Steuerbehörde.',
                 f'Legal basis: Self-declaration pursuant to Art. 110 DBG (Swiss Federal Act on Direct Federal Taxation). '
-                f'This document is a declaration dossier and preparation aid for your tax return and does not constitute an official tax assessment. '
-                f'The taxpayer is solely responsible for filing via the official portal of Canton {canton} ({portal_info[0]}) '
+                f'This document is a declaration dossier and preparation aid for your tax return; it is not an assessment issued by a tax authority. '
+                f'You are responsible for filing through Canton {canton}\'s portal ({portal_info[0]}) '
                 f'or signing the declaration for postal submission to: {portal_info[1]}. '
                 f'Binding tax assessment and final tax factor determination rest exclusively with the competent cantonal tax authority.',
             )

@@ -135,7 +135,7 @@ class CommutingService:
         canton_code: str,
         transport_method: str = "public_transport",  # public_transport, car, bicycle
         distance_km_one_way: float = 15.0,
-        working_days: int = 220,
+        working_days: int = 240,
         home_office_days: int = 40,
         public_transport_subscription_chf: Optional[float] = None,
         home_address: str = "Home",
@@ -161,18 +161,14 @@ class CommutingService:
             raw_annual = 700.0
             notes = "Standard Swiss bicycle flat-rate deduction of CHF 700/year."
         else:
-            # Public transport: use actual GA / annual pass if provided, otherwise compute standard tariff
+            # Public transport is deductible at the actual documented ticket/pass
+            # cost. Do not manufacture a regional or GA price from distance.
             if public_transport_subscription_chf and public_transport_subscription_chf > 0:
                 raw_annual = public_transport_subscription_chf
                 notes = f"Actual public transport subscription: CHF {public_transport_subscription_chf:,.2f}."
             else:
-                # Estimate public transit pass (SBB GA 2nd class is ~CHF 3,995; local regional pass ~CHF 1,800-2,500)
-                if distance_km_one_way > 35:
-                    raw_annual = 3995.0  # SBB Generalabonnement (GA)
-                    notes = "Estimated Generalabonnement (GA) 2nd class for long-distance commute."
-                else:
-                    raw_annual = min(round_trip_km * effective_days * 0.35, 2600.0)
-                    notes = f"Estimated regional public transport annual pass for {distance_km_one_way} km commute."
+                raw_annual = 0.0
+                notes = "No public transport pass cost was supplied; no commute deduction is estimated."
 
         canton_allowed = min(raw_annual, canton_cap)
         federal_allowed = min(raw_annual, federal_cap)
