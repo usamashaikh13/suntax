@@ -19,7 +19,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import select
+from sqlalchemy import event, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -43,6 +43,14 @@ logger = logging.getLogger(__name__)
 storage = StorageService()
 
 
+def _enable_worker_row_access(session: AsyncSession) -> None:
+    """Apply worker RLS context to each transaction, across connection-pool checkouts."""
+    @event.listens_for(session.sync_session, "after_begin")
+    def set_worker_role(_session, transaction, connection):
+        if not transaction.nested and connection.dialect.name == "postgresql":
+            connection.execute(text("SELECT set_config('app.is_admin', 'true', true)"))
+
+
 class DocumentPipelineService:
     """Enterprise document processing pipeline ensuring deterministic OCR, safety, and human review."""
 
@@ -56,14 +64,9 @@ class DocumentPipelineService:
 
     async def process_document_by_id(self, document_id: str, raise_on_failure: bool = False) -> None:
         """Entrypoint for background tasks and Celery workers creating their own session."""
-        from sqlalchemy import text
         async with AsyncSessionLocal() as session:
+            _enable_worker_row_access(session)
             try:
-                # Grant system / background worker privilege so RLS allows pipeline to process any queued document
-                try:
-                    await session.execute(text("SELECT set_config('app.is_admin', 'true', false)"))
-                except Exception:
-                    pass
                 await self.process_document(document_id, session, raise_on_transient_error=raise_on_failure)
             except Exception as exc:
                 logger.exception("Pipeline fatal error for document %s: %s", document_id, exc)
@@ -72,12 +75,8 @@ class DocumentPipelineService:
 
     async def mark_document_failed_by_id(self, document_id: str, error_message: str) -> None:
         """Mark a document as failed when worker retries are exhausted or a fatal error occurs."""
-        from sqlalchemy import text
         async with AsyncSessionLocal() as session:
-            try:
-                await session.execute(text("SELECT set_config('app.is_admin', 'true', false)"))
-            except Exception:
-                pass
+            _enable_worker_row_access(session)
             result = await session.execute(select(Document).where(Document.id == document_id))
             doc = result.scalar_one_or_none()
             if doc:
