@@ -316,6 +316,8 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
             (t('Staatssteuer (Kanton)', 'Cantonal income tax'), _chf(result('cantonal_income_tax'), missing_lbl)),
             (t('Gemeindesteuer', 'Municipal income tax'), _chf(result('municipal_income_tax'), missing_lbl)),
             (t('Vermögenssteuer', 'Wealth tax'), _chf(wealth_tax, missing_lbl)),
+            (t('Kirchensteuer', 'Church tax'), _chf(result('church_tax'), missing_lbl)),
+            (t('Personalsteuer', 'Personal tax'), _chf(result('personal_tax'), missing_lbl)),
             (t('Geschätzte Gesamtsteuer - gespeichertes Ergebnis', 'Total estimated tax - saved result'), _chf(result('total_tax', 'total_tax_due'), missing_lbl)),
         ],
         money_last=True,
@@ -422,6 +424,11 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
         asset_rows or [(t('Kein Vermögen erfasst', 'No assets recorded'), missing_lbl)],
         money_last=True,
     )
+    if wealth.get('inheritance_gift_received') is not None:
+        story.append(p(t(
+            f"Ziffer 50: Im Steuerjahr erhaltene Erbschaften und Schenkungen: {_chf(wealth['inheritance_gift_received'], missing_lbl)}",
+            f"Item 50: Inheritance and gifts received during the tax year: {_chf(wealth['inheritance_gift_received'], missing_lbl)}",
+        )))
     story.append(
         p(
             t(

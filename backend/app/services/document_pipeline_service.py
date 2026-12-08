@@ -225,14 +225,12 @@ class DocumentPipelineService:
             res = await db.execute(
                 select(Document).where(
                     Document.tax_return_id == str(doc.tax_return_id),
+                    Document.user_id == doc.user_id,
                     Document.id != str(doc.id),
                     Document.processing_status != "failed",
                 )
             )
             other_docs = res.scalars().all()
-            if not other_docs:
-                return
-
             doc_data = dict(doc.extracted_data or {})
             warnings = list(doc_data.get("warnings") or [])
 
@@ -259,6 +257,20 @@ class DocumentPipelineService:
                             return v["value"]
                         return v
                 return None
+
+            if profile:
+                personal = profile.personal_data or {}
+                def ahv_digits(value: Any) -> str:
+                    return "".join(ch for ch in str(value or "") if ch.isascii() and ch.isdigit())
+
+                profile_ids = {
+                    ahv_digits(personal.get("ahv_number") or personal.get("vn")),
+                    ahv_digits(personal.get("spouse_ahv_number")),
+                }
+                profile_ids = {value for value in profile_ids if len(value) == 13}
+                document_ahv = ahv_digits(_extract_val(doc_data, "ahv_number"))
+                if profile_ids and len(document_ahv) == 13 and document_ahv not in profile_ids:
+                    doc_data["_profile_identity_mismatch"] = True
 
             for other in other_docs:
                 o_data = dict(other.extracted_data or {})
@@ -475,10 +487,12 @@ class DocumentPipelineService:
                 elif "employment_income" in income:
                     income.pop("employment_income", None)
 
-                if any(r.get("net_salary_approved") for r in emp_records):
+                if income.get("net_salary_source") != "manual" and any(r.get("net_salary_approved") for r in emp_records):
                     income["net_salary"] = round(sum(r.get("net_salary", 0.0) for r in emp_records if r.get("net_salary_approved")), 2)
-                elif "net_salary" in income:
+                    income["net_salary_source"] = "salary_certificate"
+                elif income.get("net_salary_source") != "manual" and "net_salary" in income:
                     income.pop("net_salary", None)
+                    income.pop("net_salary_source", None)
 
                 if gross_approved:
                     applied_fields.append("employment_income")

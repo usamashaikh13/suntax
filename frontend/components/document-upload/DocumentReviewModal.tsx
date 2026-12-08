@@ -46,6 +46,11 @@ interface LocalFieldReview {
 }
 
 const HUMAN_FIELD_LABELS_DE: Record<string, string> = {
+  tax_year: 'Steuerjahr',
+  donor_name: 'Name der spendenden Person',
+  account_holder: 'Kontoinhaberin / Kontoinhaber',
+  interest_debt: 'Sollzinsen',
+  pension_bvg: 'Berufliche Vorsorge / BVG (Ziffer 10)',
   employer_name: 'Arbeitgeber / Firma',
   gross_salary: 'Bruttolohn (Ziffer 8)',
   net_salary: 'Nettolohn (Ziffer 11)',
@@ -406,6 +411,18 @@ export function DocumentReviewModal({
             </div>
           </div>
 
+          {doc?.extracted_data?._profile_identity_mismatch === true && (
+            <p role="alert" className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+              {isGerman
+                ? 'Die AHV-Nummer auf diesem Dokument stimmt mit keiner AHV-Nummer im Steuerprofil überein. Prüfe vor der Übernahme, zu wem der Beleg gehört.'
+                : 'The AHV number on this document does not match an AHV number on the tax profile. Check who the document belongs to before applying it.'}
+            </p>
+          )}
+          {isGerman && /timed out|exceeded time limit/i.test(String(doc?.extracted_data?._error_message || '')) && (
+            <p role="alert" className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+              Das Einlesen hat zu lange gedauert. Versuche es erneut oder lade eine kleinere, gut lesbare Datei hoch.
+            </p>
+          )}
           {/* Classification & Confidence Banner */}
           <div className="mt-3 flex items-center justify-between p-3 rounded-xl bg-emerald-50/50 border border-emerald-100 text-xs">
             <div className="flex items-center gap-2">
@@ -522,7 +539,6 @@ export function DocumentReviewModal({
                       >
                         <td className="py-3 px-4 font-semibold text-slate-800">
                           {f.label}
-                          <div className="text-[10px] text-slate-400 font-mono">{f.fieldName}</div>
                         </td>
                         <td className="py-3 px-4">
                           <Input

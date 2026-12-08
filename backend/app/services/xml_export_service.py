@@ -786,7 +786,7 @@ class Ech0119ExportService:
         # from an explicit zero, even when the other side also happens to be zero.
         for name, codes, input_keys in (
             ("commuting", ("commute_total", "commute_car", "commute_bike", "commute"), ("commuting", "commuting_deduction", "travel_expenses")),
-            ("meals", ("meal_deduction_canteen", "meal_deduction_full", "meals"), ("meals", "meal_deduction", "meal_expenses")),
+            ("meals", ("meal_deduction_canteen", "meal_deduction_full", "meal_deduction_shift", "meals"), ("meals", "meal_deduction", "meal_expenses")),
             ("professional expenses", ("work_expenses_flat", "professional_expenses"), ("professional_expenses", "other_job_costs")),
             ("pillar 3a", ("pillar3a",), ("pillar3a", "pillar3a_p1", "pillar3a_contributions", "p3a")),
             ("insurance", ("health_insurance", "insurance"), ("health_insurance", "insurance_canton", "health_insurance_premiums")),
@@ -814,11 +814,11 @@ class Ech0119ExportService:
             commute_cost_f = 0
 
         # 2. Meals
-        meal_cost_c = _find_ded(canton_ded_list, "meal_deduction_canteen", "meal_deduction_full", "meals")
+        meal_cost_c = _find_ded(canton_ded_list, "meal_deduction_canteen", "meal_deduction_full", "meal_deduction_shift", "meals")
         if meal_cost_c is None:
             meal_cost_c = 0
 
-        meal_cost_f = _find_ded(federal_ded_list, "meal_deduction_canteen", "meal_deduction_full", "meals")
+        meal_cost_f = _find_ded(federal_ded_list, "meal_deduction_canteen", "meal_deduction_full", "meal_deduction_shift", "meals")
         if meal_cost_f is None:
             if meal_cost_c > 0:
                 raise ValueError(
@@ -966,7 +966,16 @@ class Ech0119ExportService:
             or (wealth.get("total_debts") if isinstance(wealth, dict) else None)
             or 0
         )
-        reinvermoegen = max(0, gross_wealth_val - debts_val)
+        saved_taxable_wealth = results.get("taxable_wealth")
+        if saved_taxable_wealth is None:
+            saved_taxable_wealth = details.get("taxable_wealth")
+        if saved_taxable_wealth is not None:
+            for line in details.get("breakdown") or results.get("breakdown") or []:
+                if line.get("rule_key") == "gross_wealth":
+                    gross_wealth_val = _num(line.get("amount"))
+                if line.get("rule_key") == "liabilities":
+                    debts_val = abs(_num(line.get("amount")))
+        reinvermoegen = max(0, _num(saved_taxable_wealth) if saved_taxable_wealth is not None else gross_wealth_val - debts_val)
 
         movable = _sub(asset, "movablePropertySecuritiesAndAssets")
         _sub(movable, "fiscalValue", gross_wealth_val)
@@ -980,6 +989,13 @@ class Ech0119ExportService:
 
         tot_fisc_assets = _sub(asset, "totalAmountFiscalAssets")
         _sub(tot_fisc_assets, "fiscalValue", reinvermoegen)
+
+        amount_received = _num(wealth.get("inheritance_gift_received"))
+        if canton_code == "ZH" and amount_received > 0:
+            benefit = _sub(main_form, "benefit")
+            received = _sub(benefit, "restBenefitPaymentReceived")
+            _sub(received, "amount", amount_received)
+            _sub(benefit, "benefitNote", "Ziffer 50 – Erbschaften und Schenkungen im Steuerjahr (Gesamtbetrag)")
 
         # ── ANNEX: LIST OF SECURITIES & WITHHOLDING TAX REFUND (eCH-0196) ─────
         if bank_accounts_list or securities_positions_list or sec_income > 0:

@@ -239,10 +239,15 @@ export function FinalReview({
     [pd.first_name, pd.last_name].filter(Boolean).join(' ') ||
     '';
   const fullAddress =
+    [pd.address_street || pd.street, pd.address_zip || pd.postal_code, pd.address_city || pd.city || taxReturn.municipality_name].filter(Boolean).join(', ') ||
     pd.address ||
-    [pd.address_street, pd.address_zip, pd.address_city].filter(Boolean).join(', ') ||
     '';
-  const civilStatus = pd.civil_status || pd.marital_status || (isGerman ? 'Ledig' : 'Single');
+  const civilStatusLabels: Record<string, [string, string]> = {
+    single: ['Ledig', 'Single'], married: ['Verheiratet', 'Married'],
+    divorced: ['Geschieden', 'Divorced'], separated: ['Getrennt', 'Separated'],
+    widowed: ['Verwitwet', 'Widowed'], registered_partnership: ['Eingetragene Partnerschaft', 'Registered partnership'],
+  };
+  const civilStatus = civilStatusLabels[civilStatusLower]?.[isGerman ? 0 : 1] || pd.civil_status || pd.marital_status;
 
   // Format CHF with Swiss apostrophes
   const fmtChf = (val: any) => {
@@ -260,6 +265,13 @@ export function FinalReview({
   }
 
   const missingItems: MissingValidationItem[] = [];
+  if (taxReturn.canton_code === 'ZH' && pd.zh_resident_full_year === false && pd.zh_residence_change !== 'swiss_canton') {
+    missingItems.push({
+      id: 'residence', labelDe: 'Unterjährige Steuerpflicht prüfen', labelEn: 'Review part-year tax residence',
+      stepId: 'questions', hintDe: 'Zuzug in Schritt 3 prüfen. Für andere Fälle ist eine separate Prüfung erforderlich.',
+      hintEn: 'Check the move in Step 3. Other cases require a separate review.',
+    });
+  }
   if (!fullName || fullName.trim() === '') {
     missingItems.push({
       id: 'name',
@@ -668,6 +680,15 @@ export function FinalReview({
               <span className="text-slate-500">{isGerman ? 'Gemeindesteuer' : 'Municipal Tax'} ({taxReturn.municipality_name})</span>
               <span className="font-mono text-slate-900">{fmtChf(r.municipal_income_tax)}</span>
             </div>
+            {[
+              [isGerman ? 'Kirchensteuer' : 'Church tax', Number(r.church_tax || 0)],
+              [isGerman ? 'Personalsteuer' : 'Personal tax', Number(r.personal_tax || 0)],
+              [isGerman ? 'Vermögenssteuer' : 'Wealth tax', Number(r.wealth_tax_canton || 0) + Number(r.wealth_tax_municipal || 0)],
+            ].filter(([, amount]) => Number(amount) > 0).map(([label, amount]) => (
+              <div key={label} className="flex justify-between py-1.5 border-b border-slate-100">
+                <span>{label}</span><span>{fmtChf(amount)}</span>
+              </div>
+            ))}
             <div className="flex items-center justify-between gap-2 py-2.5 text-sm font-extrabold text-[#1E7B52] border-t border-slate-200">
               <span>{isGerman ? 'Geschätzter Steuerbetrag Total' : 'Estimated Total Tax Due'}</span>
               <span className="font-mono whitespace-nowrap">{fmtChf(r.total_tax)}</span>

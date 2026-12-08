@@ -236,9 +236,29 @@ export function TaxCalculationDisplay({
           color="border-[#ECE8DF]"
           icon={PiggyBank}
         />
+        {Number(r.church_tax) > 0 && (
+          <TaxSummaryCard label={isGerman ? 'Kirchensteuer' : 'Church Tax'} amount={Number(r.church_tax)} color="border-[#ECE8DF]" icon={Building} />
+        )}
+        {Number(r.personal_tax) > 0 && (
+          <TaxSummaryCard label={isGerman ? 'Personalsteuer' : 'Personal Tax'} amount={Number(r.personal_tax)} color="border-[#ECE8DF]" icon={Building} />
+        )}
       </div>
 
       {/* ── Addendum 1 Section 7: «So viel sparst du» Counterfactual Tax Savings ── */}
+      {r.deduction_notices?.length > 0 && (
+        <ul className="space-y-1 rounded-xl bg-amber-50 p-3 text-xs text-amber-900">
+          {r.deduction_notices.map(({code, level, limit}: {code: string; level: string; limit: number}) => {
+            const scope = level === 'canton' ? (isGerman ? 'Kanton' : 'Canton') : (isGerman ? 'Bund' : 'Federal')
+            const amount = `CHF ${limit.toLocaleString('de-CH')}`
+            const messages: Record<string, string> = {
+              pillar3a: isGerman ? `Säule 3a: Der Abzug ist auf ${amount} begrenzt.` : `Pillar 3a: The deduction is capped at ${amount}.`,
+              donations: isGerman ? `Spenden unter ${amount} ergeben keinen Abzug.` : `Donations below ${amount} do not qualify for a deduction.`,
+              support: isGerman ? `Unterstützungsleistungen unter ${amount} ergeben keinen Abzug.` : `Support payments below ${amount} do not qualify for a deduction.`,
+            }
+            return <li key={`${code}-${level}`}>{scope} · {messages[code]}</li>
+          })}
+        </ul>
+      )}
       {savingsAnalysis && (
         <Card
           data-testid="so-viel-sparst-du-card"
@@ -355,7 +375,11 @@ export function TaxCalculationDisplay({
                     {isGerman ? 'Haupterwerb (Lohn)' : 'Primary Employment (Salary)'}
                   </td>
                   <td className="py-2 px-3 text-slate-500">
-                    {isGerman ? 'Lohnausweis' : 'Salary Certificate'}
+                    {incData.net_salary_source === 'manual'
+                      ? (isGerman ? 'Manuelle Eingabe' : 'Manual entry')
+                      : incData.net_salary_source === 'salary_certificate'
+                        ? (isGerman ? 'Lohnausweis' : 'Salary certificate')
+                        : (isGerman ? 'Steuerprofil' : 'Tax profile')}
                   </td>
                   <td className="py-2 px-4 text-right font-mono font-semibold">CHF {grossSalary.toLocaleString('de-CH')}</td>
                   <td className="py-2 px-4 text-right font-mono font-semibold">CHF {grossSalary.toLocaleString('de-CH')}</td>

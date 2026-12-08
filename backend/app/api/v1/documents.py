@@ -589,6 +589,7 @@ async def upload_documents(
         dup_result = await db.execute(
             select(Document.id).where(
                 Document.user_id == str(current_user.id),
+                Document.tax_return_id == tax_return_id,
                 Document.sha256_hash == sha256,
             ).limit(1)
         )
@@ -679,6 +680,41 @@ async def upload_documents(
 
 # ── List ──────────────────────────────────────────────────────────────────────
 
+async def _document_responses(items: list[Document], user_id: str, db: AsyncSession) -> list[DocumentResponse]:
+    """Check legacy duplicate badges against evidence still present in the same return."""
+    flagged = [doc for doc in items if doc.is_duplicate_suspect]
+    responses = [DocumentResponse.model_validate(doc) for doc in items]
+    if not flagged:
+        return responses
+
+    return_ids = {doc.tax_return_id for doc in flagged if doc.tax_return_id}
+    scope = Document.tax_return_id.in_(return_ids)
+    if any(doc.tax_return_id is None for doc in flagged):
+        scope = scope | Document.tax_return_id.is_(None)
+    peers = (await db.execute(select(
+        Document.id, Document.tax_return_id, Document.sha256_hash,
+        Document.document_type, Document.original_filename,
+    ).where(Document.user_id == user_id, scope))).all()
+
+    for doc, response in zip(items, responses):
+        if not doc.is_duplicate_suspect:
+            continue
+        data = doc.extracted_data or {}
+        warnings = [
+            warning for warning in data.get("warnings", [])
+            if isinstance(warning, str) and warning.startswith("Suspected financial duplicate:")
+        ]
+        response.is_duplicate_suspect = any(
+            peer.id != doc.id and peer.tax_return_id == doc.tax_return_id and (
+                (bool(doc.sha256_hash) and doc.sha256_hash == peer.sha256_hash)
+                or (doc.document_type == peer.document_type and any(
+                    f"'{peer.original_filename}'" in warning for warning in warnings
+                ))
+            )
+            for peer in peers
+        )
+    return responses
+
 
 @router.get(
     "/documents",
@@ -728,7 +764,7 @@ async def list_documents(
     items = (await db.execute(items_q)).scalars().all()
 
     return DocumentListResponse(
-        items=[DocumentResponse.model_validate(d) for d in items],
+        items=await _document_responses(list(items), str(current_user.id), db),
         total=total,
         page=page,
         page_size=page_size,
@@ -750,7 +786,7 @@ async def get_document(
 ) -> DocumentResponse:
     await set_rls_user_id(db, current_user.id)
     doc = await _get_owned_document(db, document_id, str(current_user.id))
-    return DocumentResponse.model_validate(doc)
+    return (await _document_responses([doc], str(current_user.id), db))[0]
 
 
 # ── Download URLs ─────────────────────────────────────────────────────────────
@@ -885,7 +921,7 @@ async def get_document_status(
         document_type=doc.document_type,
         classification_confidence=doc.classification_confidence,
         processed_at=doc.processed_at,
-        is_duplicate_suspect=doc.is_duplicate_suspect,
+        is_duplicate_suspect=(await _document_responses([doc], str(current_user.id), db))[0].is_duplicate_suspect,
     )
 
 

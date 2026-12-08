@@ -308,7 +308,8 @@ class TaxProfile:
     # --- Addendum 1 Deductions & Rollout Fields ---
     pillar3a_catchup: Decimal = Decimal("0")           # Retroactive Pillar 3a catch-up (from 2026, max 7'258)
     education_expenses: Decimal = Decimal("0")         # Continuing education / retraining
-    meal_type: str = "out"                             # "out" | "cheap" | "none"
+    meal_type: str = "out"                             # "out" | "cheap" | "none" | "shift_meals"
+    meal_shift_days: int = 0
     commute_spouse: Decimal = Decimal("0")             # Partner 2 commuting costs when married
 
 
@@ -1035,7 +1036,7 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
     # reason and must never silently turn into the full allowance.  Box G is
     # reliable evidence for the reduced allowance; otherwise an unanswered or
     # invalid value is fail-safe at zero until the user answers the question.
-    if meal_type_raw in ("out", "cheap", "none"):
+    if meal_type_raw in ("out", "cheap", "none", "shift_meals"):
         meal_type = meal_type_raw
     elif has_canteen:
         meal_type = "cheap"
@@ -1053,10 +1054,7 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
         confession = "christ_catholic"
     else:
         confession = "none" if confession_raw in ("none", "keine", "konfessionslos") else ""
-    is_church_member = bool(
-        personal.get("is_church_member")
-        or confession in ("reformed", "catholic", "christ_catholic")
-    )
+    is_church_member = confession in ("reformed", "catholic", "christ_catholic")
     church_rate = _val(personal.get("church_tax_rate") or deductions.get("church_tax_rate") or Decimal("0.10"))
 
     raw_other_ded = deductions.get("other_deductions")
@@ -1158,7 +1156,7 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
         car_reason=car_reason_val,
         commute_alternative_oev=_val(deductions.get("commute_alternative_oev") or deductions.get("oev_alternative")),
         commute_km_per_day=commute_km,
-        working_days=max(0, min(int(deductions.get("working_days") or 240), 240)),
+        working_days=max(0, min(int(_val(deductions.get("working_days", 240))), 240)),
         home_office_days=home_office_days,
         holidays=holidays,
         confession=confession,
@@ -1172,6 +1170,7 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
         pillar3a_catchup=pillar3a_catchup,
         education_expenses=education_expenses,
         meal_type=meal_type,
+        meal_shift_days=max(0, min(int(_val(deductions.get("meal_shift_days"))), 366)),
         commute_spouse=commute_spouse,
     )
 
@@ -1508,11 +1507,15 @@ class TaxCalculationEngine:
         # STEP 7: TOTALS (Milestone 2: strictly labeled « ca. CHF … »)
         # ===================================================================
 
+        personal_tax = Decimal("24") * n_persons if rules.canton_code == "ZH" else _ZERO
+        if personal_tax:
+            _line("Personalsteuer", personal_tax, "personal_tax", "StG ZH § 200", canton="ZH")
         total_tax = _chf(
             federal_tax
             + cantonal_income_tax
             + municipal_income_tax
             + church_tax
+            + personal_tax
             + wealth_tax_canton
             + wealth_tax_municipal
         )
@@ -1556,6 +1559,17 @@ class TaxCalculationEngine:
             else f"Unverifizierte Schätzung für Kanton {rules.canton_code} ({rules.tax_year}) – amtlicher Tarif / Gemeindesteuerfuss noch nicht verifiziert."
         )
 
+        deduction_notices = []
+        for level, limits in (("canton", rules.cantonal_deductions), ("federal", rules.federal_deductions)):
+            pillar_limit = limits.pillar3a_self_employed_max if profile.is_self_employed else limits.pillar3a_employed_max
+            support_min = limits.support_deduction_per_person * profile.num_supported_persons
+            if profile.pillar3a_contribution > pillar_limit:
+                deduction_notices.append({"code": "pillar3a", "level": level, "limit": int(pillar_limit)})
+            if _ZERO < profile.donations < limits.donation_min_chf:
+                deduction_notices.append({"code": "donations", "level": level, "limit": int(limits.donation_min_chf)})
+            if support_min > _ZERO and profile.support_expenses < support_min:
+                deduction_notices.append({"code": "support", "level": level, "limit": int(support_min)})
+
         res = TaxCalculationResult(
             tax_return_id=profile.tax_return_id,
             canton_code=rules.canton_code,
@@ -1576,6 +1590,8 @@ class TaxCalculationEngine:
             cantonal_income_tax=cantonal_income_tax,
             municipal_income_tax=municipal_income_tax,
             church_tax=church_tax,
+            personal_tax=personal_tax,
+            deduction_notices=deduction_notices,
             wealth_tax_canton=wealth_tax_canton,
             wealth_tax_municipal=wealth_tax_municipal,
             total_tax=total_tax,
@@ -1890,9 +1906,15 @@ class TaxCalculationEngine:
             meal_label = "Verpflegung (kein Abzug)"
             meal_code = "meal_none"
             meal_expl = "Kein auswärtiger Verpflegungsabzug"
+        elif meal_type_val == "shift_meals":
+            shift_days = profile.meal_shift_days
+            meal_amt = _chf(min(Decimal("15") * shift_days, lim.meal_deduction_annual))
+            meal_label = "Schicht- oder Nachtarbeit"
+            meal_code = "meal_deduction_shift"
+            meal_expl = f"CHF 15 × {shift_days} ausgewiesene Schichttage"
         elif profile.has_canteen or meal_type_val == "cheap":
             max_canteen = lim.meal_deduction_reduced
-            if profile.home_office_days > 0 or profile.holidays > 0:
+            if profile.working_days < 240 or profile.home_office_days > 0 or profile.holidays > 0:
                 meal_amt = _chf(min(Decimal("7.50") * Decimal(str(eff_days)), max_canteen))
             else:
                 meal_amt = max_canteen
@@ -1901,7 +1923,7 @@ class TaxCalculationEngine:
             meal_expl = f"CHF 7.50 × {eff_days} Tage (max. CHF {max_canteen:,.0f})"
         else:
             max_full = lim.meal_deduction_annual
-            if profile.home_office_days > 0 or profile.holidays > 0:
+            if profile.working_days < 240 or profile.home_office_days > 0 or profile.holidays > 0:
                 meal_amt = _chf(min(Decimal("15.00") * Decimal(str(eff_days)), max_full))
             else:
                 meal_amt = max_full
@@ -2226,7 +2248,7 @@ class TaxCalculationEngine:
         supp_amt = _ZERO
         if profile.num_supported_persons > 0:
             min_req = lim.support_deduction_per_person * Decimal(str(profile.num_supported_persons))
-            if profile.support_expenses <= _ZERO or profile.support_expenses >= min_req:
+            if profile.support_expenses >= min_req:
                 supp_amt = _chf(min_req)
         items.append({
             "code": "support_deduction",

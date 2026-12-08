@@ -274,6 +274,15 @@ export default function TaxReturnDetailPage() {
   // Save step on change
   const navigateToStep = (step: FlowStep | string) => {
     const target = STEPS_CONFIG.some(s => s.id === step) ? (step as FlowStep) : 'start'
+    if (currentStep === 'start' && target !== 'start' &&
+        ((startDob && !isValidStartBirthDate(startDob)) || (startAhv && !isValidStartAhv(startAhv)))) {
+      toast({
+        title: isGerman ? 'Persönliche Angaben prüfen' : 'Check personal details',
+        description: isGerman ? 'Korrigiere das Geburtsdatum oder die AHV-Prüfziffer, bevor du fortfährst.' : 'Correct the birth date or AHV checksum before continuing.',
+        variant: 'destructive',
+      })
+      return
+    }
     setCurrentStep(target)
     try {
       localStorage.setItem(`suntax_step_${id}`, target)

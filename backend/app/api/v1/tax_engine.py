@@ -21,6 +21,7 @@ from app.core.security import get_current_user, verify_totp_code, verify_totp_co
 from app.models.user import User
 from app.models.tax_return import TaxReturn
 from app.models.tax_profile import TaxProfile
+from app.core.validators import zh_residence_requires_review
 from app.models.tax_calculation import TaxCalculation
 from app.services.tax_engine_service import (
     MaritalStatus,
@@ -96,6 +97,11 @@ def _require_paid_export(tax_return: TaxReturn) -> None:
         )
 
 
+def _require_supported_residence(tax_return: TaxReturn, profile: TaxProfile) -> None:
+    if zh_residence_requires_review(tax_return.canton_code, profile.personal_data or {}):
+        raise HTTPException(status_code=422, detail="Unterjährige Steuerpflicht im Kanton Zürich muss separat geprüft werden.")
+
+
 async def _get_or_create_profile(tax_return: TaxReturn, db: AsyncSession) -> TaxProfile:
     """Return existing tax profile or create an empty one on demand."""
     result = await db.execute(
@@ -159,6 +165,7 @@ async def execute_and_persist_calculation(
     db: AsyncSession,
 ) -> TaxCalculation:
     """Run deterministic tax calculation engine and persist fresh snapshot."""
+    _require_supported_residence(tr, profile)
     loader = TaxRuleLoader()
     rules = loader.load_from_files(
         canton_code=tr.canton_code,
@@ -382,6 +389,7 @@ async def export_pdf(
             detail="Profile or calculation missing. Please run /calculate first.",
         )
 
+    _require_supported_residence(tr, profile)
     tr.user = current_user
     pdf_bytes = generate_tax_return_pdf(tr, profile, calc, lang=lang)
 
@@ -439,6 +447,7 @@ async def export_xml(
             detail="Profile or calculation missing. Please run /calculate first.",
         )
 
+    _require_supported_residence(tr, profile)
     # Safely load attached documents without lazy greenlet issues
     docs_result = await db.execute(
         select(Document).where(Document.tax_return_id == str(tr.id))
@@ -500,6 +509,7 @@ async def export_dossier(
     calc = calc_result.scalar_one_or_none()
     if not profile or not calc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Profile or calculation missing.")
+    _require_supported_residence(tr, profile)
     docs_result = await db.execute(select(Document).where(Document.tax_return_id == str(tr.id)))
     documents = docs_result.scalars().all()
     tr.user = current_user
@@ -663,6 +673,7 @@ async def confirm_tax_return(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Tax return is already confirmed.",
         )
+    _require_supported_residence(tr, await _get_or_create_profile(tr, db))
 
     # Mandatory readiness check: Must have an active, non-stale calculation
     calc_result = await db.execute(

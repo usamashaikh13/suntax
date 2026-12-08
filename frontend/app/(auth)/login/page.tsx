@@ -140,7 +140,7 @@ export default function LoginPage() {
                 : t('auth.twoFactorSub')}
             </p>
 
-            <form onSubmit={handle2faSubmit} className="mt-7 space-y-5">
+            <form method="post" onSubmit={handle2faSubmit} className="mt-7 space-y-5">
               {is2faEnrollment && setupSecret && (
                 <div className="rounded-xl border border-[#D7E7DD] bg-[#F4FBF6] p-4">
                   <p className="text-xs font-semibold text-[#145C3C]">
@@ -231,7 +231,7 @@ export default function LoginPage() {
               {t('auth.welcomeBackSub')}
             </p>
 
-            <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">
+            <form method="post" onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">
               <div>
                 <label htmlFor="email" className="block text-xs font-semibold text-[#0A0A0A] mb-1.5">
                   {t('auth.emailLabel')}

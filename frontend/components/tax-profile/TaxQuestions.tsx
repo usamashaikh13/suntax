@@ -93,8 +93,8 @@ export function TaxQuestions({
   const [homeOfficeDaysPerWeek, setHomeOfficeDaysPerWeek] = useState<number>(
     deductions.home_office_days_per_week ?? (deductions.home_office_days ? Math.round(deductions.home_office_days / 48) : 0)
   )
-  const [workingDays] = useState<number>(deductions.working_days || 240)
-  const [holidays] = useState<number>(deductions.holidays || 25)
+  const [workingDays, setWorkingDays] = useState<number>(deductions.working_days ?? 240)
+  const [holidays, setHolidays] = useState<number>(deductions.holidays ?? 25)
 
   // 3. Meal
   const boxGChecked = Boolean(income.has_canteen || income.field_g_canteen || deductions.has_canteen)
@@ -104,6 +104,10 @@ export function TaxQuestions({
     // customer explicitly confirms whether they can return home for lunch.
     deductions.meal_type === 'shift' ? '' : (deductions.meal_type || (boxGChecked ? 'cheap' : ''))
   )
+  const [mealShiftDays, setMealShiftDays] = useState(Number(deductions.meal_shift_days || 0))
+  const [workedFullYear, setWorkedFullYear] = useState(String(personal.worked_full_year ?? ''))
+  const [residentFullYear, setResidentFullYear] = useState(String(personal.zh_resident_full_year ?? ''))
+  const [residenceChange, setResidenceChange] = useState(String(personal.zh_residence_change || ''))
 
   // 4. Unclear docs resolution
   const [hasUnsureDocs] = useState<boolean>(Boolean(deductions.has_unsure_docs))
@@ -150,7 +154,7 @@ export function TaxQuestions({
 
   // 14. Church membership (+ spouse confession when married)
   const [confession, setConfession] = useState<string>(
-    personal.confession || (personal.is_church_member === false ? 'none' : 'ref')
+    personal.confession || ''
   )
   const [confessionSpouse, setConfessionSpouse] = useState<string>(String(personal.confession_spouse || ''))
 
@@ -225,9 +229,10 @@ export function TaxQuestions({
   }
 
   const getMealEstimate = () => {
+    if (mealType === 'shift_meals') return Math.min(3200, 15 * mealShiftDays)
     if (effectiveDays <= 0 || mealType === 'none') return 0
-    if (mealType === 'cheap') return 1600
-    return 3200
+    if (mealType === 'cheap') return Math.min(1600, 7.5 * effectiveDays)
+    return Math.min(3200, 15 * effectiveDays)
   }
 
   const cardById = (id: string) =>
@@ -280,6 +285,9 @@ export function TaxQuestions({
         'Bitte wähle bei «Auto» den Grund aus (oder gib die alternativen ÖV-Abo-Kosten ein).',
         'Please select why you need a car (or enter alternative public transit pass cost).'
       )
+    }
+    if (mealType === 'shift_meals' && (!Number.isInteger(mealShiftDays) || mealShiftDays < 1 || mealShiftDays > 366)) {
+      return isGerman ? 'Gib die Anzahl ausgewiesener Schichttage ein (1–366).' : 'Enter the number of documented shift days (1–366).'
     }
     if (!mealType) {
       return missingHint(
@@ -342,13 +350,6 @@ export function TaxQuestions({
         'Please enter your health insurance premiums paid (at least 0).'
       )
     }
-    if (!confession) {
-      return missingHint(
-        'q14_confession',
-        'Bitte wähle deine Konfession aus (Frage 14).',
-        'Please select your religious affiliation (Question 14).'
-      )
-    }
     return ''
   }, [
     catalogueCards,
@@ -356,6 +357,7 @@ export function TaxQuestions({
     carReason,
     oevCost,
     mealType,
+    mealShiftDays,
     hasUnsureDocs,
     unsureDocsResolved,
     isMarried,
@@ -369,7 +371,6 @@ export function TaxQuestions({
     p3aAsked,
     p3aPaid,
     healthPremiumsStr,
-    confession,
     isGerman,
   ])
 
@@ -395,6 +396,7 @@ export function TaxQuestions({
       working_days: workingDays,
       holidays: holidays,
       meal_type: mealType,
+      meal_shift_days: mealType === 'shift_meals' ? mealShiftDays : 0,
       has_canteen: mealType === 'cheap',
       travel_expenses: getCommuteEstimate(),
       unsure_docs_resolved: unsureDocsResolved,
@@ -414,9 +416,12 @@ export function TaxQuestions({
 
     const updatedPersonal = {
       ...personal,
+      worked_full_year: workedFullYear === '' ? null : workedFullYear === 'true',
+      zh_resident_full_year: residentFullYear === '' ? null : residentFullYear === 'true',
+      zh_residence_change: residentFullYear === 'false' ? residenceChange : '',
       confession: confession,
       confession_spouse: isMarried ? confessionSpouse : undefined,
-      is_church_member: confession !== 'none',
+      is_church_member: Boolean(confession && confession !== 'none'),
       custody_type: custodyType,
       child_residence: childResidence,
       higher_earner: higherEarner,
@@ -514,6 +519,13 @@ export function TaxQuestions({
           </div>
           <CardDescription className="text-xs text-slate-500">
             {cardSub('q01_commute', 'Choose the transport mode you use on the majority of working days.', 'Wähle, was du meistens nutzt.')}
+            {commuteMode === 'car' && (
+              <span className="mt-1 block">
+                {isGerman
+                  ? `${effectiveDays} Pendeltage: ${workingDays} Ausgangstage abzüglich ${holidays} Ferientage und ${homeOfficeDaysTotal} Homeoffice-Tage.`
+                  : `${effectiveDays} commuting days: ${workingDays} starting days less ${holidays} vacation days and ${homeOfficeDaysTotal} remote-work days.`}
+              </span>
+            )}
           </CardDescription>
         </CardHeader>
 
@@ -698,6 +710,50 @@ export function TaxQuestions({
       </Card>
 
       {/* ── 3. Mittagessen & Verpflegung ── */}
+      {cantonCode === 'ZH' && (
+        <Card className="border-[#ECE8DF] bg-white rounded-2xl">
+          <CardContent className="grid gap-3 pt-4 text-xs sm:grid-cols-2">
+            {([
+              [isGerman ? 'Hast du das ganze Jahr gearbeitet?' : 'Did you work the whole year?', workedFullYear, setWorkedFullYear],
+              [isGerman ? 'Hast du das ganze Jahr im Kanton Zürich gewohnt?' : 'Did you live in Canton Zürich the whole year?', residentFullYear, setResidentFullYear],
+            ] as const).map(([label, value, setValue]) => (
+              <label key={label} className="grid gap-1">
+                {label}
+                <select className="rounded-lg border p-2" value={value} onChange={e => setValue(e.target.value)}>
+                  <option value="">{isGerman ? 'Bitte auswählen' : 'Please select'}</option>
+                  <option value="true">{isGerman ? 'Ja' : 'Yes'}</option>
+                  <option value="false">{isGerman ? 'Nein' : 'No'}</option>
+                </select>
+              </label>
+            ))}
+            {workedFullYear === 'false' && (
+              <label className="grid gap-1">
+                {isGerman ? 'Arbeitstage im Steuerjahr vor Abzug von Ferien und Homeoffice' : 'Workdays in the tax year before vacation and remote work'}
+                <Input type="number" min={0} max={240} step={1} value={workingDays} onChange={e => setWorkingDays(Math.max(0, Math.min(240, Math.floor(Number(e.target.value)))))} />
+              </label>
+            )}
+            {workedFullYear === 'false' && (
+              <label className="grid gap-1">
+                {isGerman ? 'Ferientage im Beschäftigungszeitraum' : 'Vacation days during employment'}
+                <Input type="number" min={0} max={workingDays} step={1} value={holidays} onChange={e => setHolidays(Math.max(0, Math.min(workingDays, Math.floor(Number(e.target.value)))))} />
+              </label>
+            )}
+            {residentFullYear === 'false' && (
+              <label className="grid gap-1 sm:col-span-2">
+                {isGerman ? 'Wo hast du vor dem Zuzug nach Zürich gewohnt?' : 'Where did you live before moving to Zürich?'}
+                <select className="rounded-lg border p-2" value={residenceChange} onChange={e => setResidenceChange(e.target.value)}>
+                  <option value="">{isGerman ? 'Bitte auswählen' : 'Please select'}</option>
+                  <option value="swiss_canton">{isGerman ? 'In einem anderen Schweizer Kanton' : 'In another Swiss canton'}</option>
+                  <option value="international">{isGerman ? 'Im Ausland oder andere Situation' : 'Abroad or another situation'}</option>
+                </select>
+                {residenceChange !== 'swiss_canton' && (
+                  <span className="text-amber-800">{isGerman ? 'Der Fall muss vor der Zahlung und dem Export geprüft werden.' : 'This case requires review before payment and export.'}</span>
+                )}
+              </label>
+            )}
+          </CardContent>
+        </Card>
+      )}
       <Card className="border-[#ECE8DF] bg-white rounded-2xl shadow-xs overflow-hidden">
         <CardHeader className="bg-slate-50/70 border-b pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -727,6 +783,7 @@ export function TaxQuestions({
               { id: 'none', labelDe: 'Ja, ich kann nach Hause', labelEn: 'Yes, I can go home', noteDe: 'kein Verpflegungsabzug', noteEn: 'no meal deduction' },
               { id: 'out', labelDe: 'Nein, ich kann nicht nach Hause', labelEn: 'No, I cannot go home', noteDe: 'selbst bezahlt · max. CHF 3’200', noteEn: 'self-funded · max. CHF 3,200' },
               { id: 'cheap', labelDe: 'Nein – Kantine / Lunch-Checks (Feld G)', labelEn: 'No – canteen / lunch checks (Box G)', noteDe: 'vom Arbeitgeber verbilligt · max. CHF 1’600', noteEn: 'subsidised by employer · max. CHF 1,600' },
+              ...(cantonCode === 'ZH' ? [{ id: 'shift_meals', labelDe: 'Schicht- oder Nachtarbeit', labelEn: 'Shift or night work', noteDe: 'CHF 15 pro ausgewiesenem Schichttag · max. CHF 3’200', noteEn: 'CHF 15 per documented shift day · max. CHF 3,200' }] : []),
             ].map(m => (
               <button
                 key={m.id}
@@ -746,6 +803,12 @@ export function TaxQuestions({
               </button>
             ))}
           </div>
+          {mealType === 'shift_meals' && (
+            <label className="mt-3 block text-xs">
+              {isGerman ? 'Ausgewiesene Schichttage (durchgehend mindestens acht Stunden)' : 'Documented shift days (at least eight continuous hours)'}
+              <Input type="number" min={1} max={366} step={1} value={mealShiftDays || ''} onChange={e => setMealShiftDays(Number(e.target.value))} />
+            </label>
+          )}
         </CardContent>
       </Card>
 
@@ -1088,6 +1151,7 @@ export function TaxQuestions({
             {ruleMax('health_insurance') !== null
               ? (isGerman ? `Gib den bezahlten Betrag ein; der Abzug wird gemäss Steuerregel auf CHF ${Number(ruleMax('health_insurance')).toLocaleString('de-CH')} begrenzt.` : `Enter the amount paid; the deduction is capped at CHF ${Number(ruleMax('health_insurance')).toLocaleString('de-CH')} under the tax rules.`)
               : cardSub('q13_health_insurance', 'Listed on your annual health insurer summary (enter 0 if none).', 'Steht auf der Jahresübersicht deiner Krankenkasse.')}
+            {' '}{isGerman ? 'Betrag nach Abzug der Prämienverbilligung.' : 'Enter the amount after deducting premium subsidies.'}
           </CardDescription>
         </CardHeader>
         <CardContent className="pt-4">

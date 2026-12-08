@@ -450,14 +450,18 @@ class OcrService:
                         re.I,
                     )
                 )
-                if looks_like_salary:
-                    fallback_text = self._run_tesseract(
-                        processed_frame,
-                        timeout=remaining_timeout,
-                        page_segmentation_mode=6,
-                    )
-                    markers = ("nettolohn", "bruttolohn", "ahv", "berufliche vorsorge")
-                    primary_score = sum(marker in text.lower() for marker in markers)
+                markers = ("nettolohn", "bruttolohn", "ahv", "berufliche vorsorge")
+                primary_score = sum(marker in text.lower() for marker in markers)
+                remaining_timeout = float(settings.OCR_TIMEOUT_SECONDS) - (time.monotonic() - start_time)
+                if looks_like_salary and primary_score < len(markers) and remaining_timeout > 5:
+                    try:
+                        fallback_text = self._run_tesseract(
+                            processed_frame,
+                            timeout=min(remaining_timeout - 2, 20),
+                            page_segmentation_mode=6,
+                        )
+                    except OcrLimitError:
+                        fallback_text = ""
                     fallback_score = sum(marker in fallback_text.lower() for marker in markers)
                     if fallback_score > primary_score or (
                         fallback_score == primary_score and len(fallback_text) > len(text) * 1.15

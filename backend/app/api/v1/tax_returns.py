@@ -28,6 +28,7 @@ from app.models.audit_log import AuditLog
 from app.models.document import Document
 from app.models.tax_return import TaxReturn
 from app.models.tax_profile import TaxProfile
+from app.core.validators import zh_residence_requires_review
 from app.models.tax_calculation import TaxCalculation
 from app.models.user import User
 from app.models.waitlist import WaitlistEntry
@@ -929,6 +930,9 @@ async def create_payment_checkout(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Dein Kanton kommt bald ({tax_return.canton_code} / {tax_return.tax_year}). Keine Zahlung möglich.",
         )
+    profile = await _get_or_create_profile(tax_return, db)
+    if zh_residence_requires_review(tax_return.canton_code, profile.personal_data or {}):
+        raise HTTPException(status_code=422, detail="Unterjährige Steuerpflicht im Kanton Zürich muss vor der Zahlung separat geprüft werden.")
     method = (payload.get("method") or "twint").lower()
     if method not in ("twint", "credit_card", "card", "postfinance"):
         method = "twint"

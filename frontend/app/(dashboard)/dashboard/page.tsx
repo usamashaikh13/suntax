@@ -67,6 +67,7 @@ export default function DashboardPage() {
   // Commuting Tool State
   const [commutingKm, setCommutingKm] = useState(15);
   const [transportMode, setTransportMode] = useState('public_transport');
+  const [annualTicketCost, setAnnualTicketCost] = useState(0);
   const [homeOfficeDays, setHomeOfficeDays] = useState(40);
   const [commutingResult, setCommutingResult] = useState<{
     total_deduction_chf: number;
@@ -101,18 +102,19 @@ export default function DashboardPage() {
   useEffect(() => {
     const load = async () => {
       try {
-        const [me, returnsRes, docsRes] = await Promise.all([
+        const [me, returnsRes] = await Promise.all([
           api.auth.getMe(),
           api.taxReturns.list(),
-          api.documents.list(),
         ]);
         setUser(me);
         const list = Array.isArray(returnsRes) ? returnsRes : returnsRes?.items || [];
         setTaxReturns(list);
-        setDocuments(docsRes || []);
 
         if (list.length > 0) {
           const activeReturn = list[0];
+          try {
+            setDocuments(await api.documents.list(activeReturn.id));
+          } catch {}
           try {
             const prof = await api.taxProfile.get(activeReturn.id);
             setActiveProfile(prof);
@@ -146,7 +148,7 @@ export default function DashboardPage() {
       const days = 220 - homeOfficeDays;
       let total = 0;
       if (transportMode === 'public_transport') {
-        total = Math.min(3200, 700 + commutingKm * 2 * days * 0.3);
+        total = Math.max(0, annualTicketCost);
       } else if (transportMode === 'bicycle') {
         total = 700;
       } else {
@@ -154,17 +156,17 @@ export default function DashboardPage() {
       }
       setCommutingResult({
         total_deduction_chf: Math.round(total),
-        federal_deduction_chf: Math.min(3200, Math.round(total)),
+        federal_deduction_chf: transportMode === 'public_transport' ? Math.min(3300, Math.round(total)) : Math.min(3200, Math.round(total)),
         canton_deduction_chf: Math.round(total),
         statutory_notes: [
-          isGerman ? 'Bundesweiter Höchstbetrag CHF 3’200 (Art. 26 DBG)' : 'Federal maximum cap is CHF 3,200 (DBG Art. 26)',
+          isGerman ? 'Für den ÖV zählen die tatsächlich bezahlten Ticketkosten.' : 'Public transport uses the ticket costs you actually paid.',
           isGerman ? 'Fahrkosten basierend auf effektiven Arbeitstagen' : 'Commuting expenses require valid distance and working days basis',
         ],
       });
       setCalculatingTool(false);
     };
     runCalc();
-  }, [commutingKm, transportMode, homeOfficeDays, isGerman]);
+  }, [annualTicketCost, commutingKm, transportMode, homeOfficeDays, isGerman]);
 
   const runIctaxLookup = () => {
     setCalculatingTool(true);
@@ -678,8 +680,8 @@ export default function DashboardPage() {
               <p className="font-semibold">{isGerman ? 'Hinweis: Kantonale Einreichefristen' : 'Swiss Cantonal Tax Deadline Reminder'}</p>
               <p className="text-amber-800/90 leading-relaxed">
                 {isGerman
-                  ? 'In den meisten Kantonen (wie Zürich, Bern, Basel) gilt für natürliche Personen der 31. März als ordentliche Frist. Kostenlose Fristerstreckungen können unkompliziert beim kantonalen Steueramt beantragt werden.'
-                  : 'Most cantons (such as Zurich, Bern, Basel) set standard filing deadlines around March 31st for natural persons. Free deadline extensions can be requested through your cantonal tax authority website.'}
+                  ? 'Prüfe die Einreichefrist und die Bedingungen für eine Fristerstreckung bei deinem kantonalen Steueramt.'
+                  : 'Check the filing deadline and extension conditions with your cantonal tax authority.'}
               </p>
             </div>
           </div>
@@ -744,11 +746,15 @@ export default function DashboardPage() {
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div>
-                      <label className="text-slate-500 block mb-1">{isGerman ? 'Einfache Distanz (km)' : 'One-Way Distance (km)'}</label>
+                      <label htmlFor="commute-tool-value" className="text-slate-500 block mb-1">{transportMode === 'public_transport'
+                        ? (isGerman ? 'Jährliche Ticketkosten (CHF)' : 'Annual ticket cost (CHF)')
+                        : (isGerman ? 'Einfache Distanz (km)' : 'One-Way Distance (km)')}</label>
                       <input
+                        id="commute-tool-value"
                         type="number"
-                        value={commutingKm}
-                        onChange={(e) => setCommutingKm(Number(e.target.value))}
+                        min={0}
+                        value={transportMode === 'public_transport' ? annualTicketCost : commutingKm}
+                        onChange={(e) => (transportMode === 'public_transport' ? setAnnualTicketCost : setCommutingKm)(Number(e.target.value))}
                         className="w-full border rounded px-2.5 py-1.5 text-xs font-semibold"
                       />
                     </div>

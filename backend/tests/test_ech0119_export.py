@@ -59,6 +59,8 @@ def test_ech0119_single_taxpayer_validates_against_official_xsd():
         },
         wealth_data={
             "total_wealth": 25000,
+            "inheritance_gift_received": 12000,
+            "inheritance_gift_value": 5000,
             "iban": "CH9300762011623852957",
             "bank_name": "Zürcher Kantonalbank",
         },
@@ -89,6 +91,10 @@ def test_ech0119_single_taxpayer_validates_against_official_xsd():
     assert "<transactionNumber>SUNTAX-2025-" in xml_content
     # Securities income alone is not evidence of a 35% withholding-tax claim.
     assert "<withholdingTax>" not in xml_content
+    ns = {"e": "http://www.ech.ch/xmlns/eCH-0119/4"}
+    root = ET.fromstring(xml_content)
+    assert root.findtext(".//e:restBenefitPaymentReceived/e:amount", namespaces=ns) == "12000"
+    assert root.findtext(".//e:totalAmountFiscalAssets/e:fiscalValue", namespaces=ns) == "25000"
 
     is_valid, errors = validate_ech_xml(xml_content)
     assert is_valid, f"eCH-0119 XSD validation failed: {errors}"

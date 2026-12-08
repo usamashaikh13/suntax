@@ -360,7 +360,10 @@ export function TaxProfileViewer({
               <Input
                 type="number"
                 value={incData.net_salary || incData.employment_income || ''}
-                onChange={(e) => updateSectionField('income_data', 'net_salary', parseFloat(e.target.value) || 0)}
+                onChange={(e) => {
+                  updateSectionField('income_data', 'net_salary', parseFloat(e.target.value) || 0)
+                  updateSectionField('income_data', 'net_salary_source', 'manual')
+                }}
                 className="h-8 text-xs font-semibold rounded-lg"
                 placeholder="CHF 0.00"
               />
@@ -746,8 +749,14 @@ export function TaxProfileViewer({
             <Input type="number" value={(wData.vehicles || [])[0]?.value || ''} onChange={e => updateSectionField('wealth_data', 'vehicles', [{ vehicle_type: 'car', value: parseFloat(e.target.value) || 0 }])} className="h-8 text-xs rounded-lg" placeholder="0.00" />
           </div>
           <div>
-            <label className="text-slate-700 font-semibold block mb-1">{isGerman ? 'Erbschaft / Schenkung, noch vorhandener Wert (CHF)' : 'Inheritance / gift value still held (CHF)'}</label>
+            <label className="text-slate-700 font-semibold block mb-1">{isGerman ? 'Erbschaft / Schenkung, am Jahresende noch vorhandener Wert (CHF)' : 'Inheritance / gift value still held at year end (CHF)'}</label>
             <Input type="number" value={wData.inheritance_gift_value || ''} onChange={e => updateSectionField('wealth_data', 'inheritance_gift_value', parseFloat(e.target.value) || 0)} className="h-8 text-xs rounded-lg" placeholder="0.00" />
+            {cantonCode === 'ZH' && (
+              <label className="mt-2 block text-xs">
+                {isGerman ? 'Im Steuerjahr erhaltene Erbschaften und Schenkungen (Ziffer 50, CHF)' : 'Inheritance and gifts received during the tax year (item 50, CHF)'}
+                <Input type="number" min={0} value={wData.inheritance_gift_received || ''} onChange={e => updateSectionField('wealth_data', 'inheritance_gift_received', Number(e.target.value))} />
+              </label>
+            )}
           </div>
           <p className="text-[11px] text-slate-500 self-end">{isGerman ? 'Krypto bitte als eigene Position im Wertschriftenverzeichnis erfassen.' : 'Please add crypto as its own line in the securities register.'}</p>
         </CardContent>

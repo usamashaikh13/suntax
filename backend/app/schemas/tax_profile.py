@@ -132,6 +132,7 @@ class WealthData(BaseModel):
     pillar2_capital: Optional[float] = None
     pillar3a_capital: Optional[float] = None
     other_assets: List[OtherAsset] = Field(default_factory=list)
+    inheritance_gift_received: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
 
 
 class OtherDeduction(BaseModel):

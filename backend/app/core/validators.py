@@ -86,6 +86,15 @@ def validate_birth_date(birth_date_str: Any) -> bool:
     return 18 <= age <= 120
 
 
+def zh_residence_requires_review(canton: str, personal: dict) -> bool:
+    """A domestic move into Zürich is assessed for the full tax year."""
+    return (
+        canton == "ZH"
+        and personal.get("zh_resident_full_year") is False
+        and personal.get("zh_residence_change") != "swiss_canton"
+    )
+
+
 def validate_swiss_plz(plz: Any) -> bool:
     """
     Validate 4-digit Swiss postal code (PLZ). Valid range: 1000 - 9999.

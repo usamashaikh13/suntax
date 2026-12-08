@@ -167,6 +167,8 @@ class TaxCalculationResult(BaseModel):
     cantonal_income_tax: Decimal = Field(..., ge=0, description="Cantonal income tax before municipal multiplier (CHF)")
     municipal_income_tax: Decimal = Field(..., ge=0, description="Municipal income tax = cantonal × (multiplier / 100) (CHF)")
     church_tax: Decimal = Field(default=Decimal("0"), ge=0, description="Church tax if customer is a registered member (CHF)")
+    personal_tax: Decimal = Field(default=Decimal("0"), ge=0, description="Personal tax (CHF)")
+    deduction_notices: list[dict[str, Any]] = Field(default_factory=list)
 
     # Wealth taxes
     wealth_tax_canton: Decimal = Field(..., ge=0, description="Cantonal wealth tax (CHF)")
@@ -231,6 +233,7 @@ class TaxCalculationResult(BaseModel):
             + self.cantonal_income_tax
             + self.municipal_income_tax
             + (self.church_tax or Decimal("0"))
+            + self.personal_tax
             + self.wealth_tax_canton
             + self.wealth_tax_municipal
         )
