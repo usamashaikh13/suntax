@@ -483,9 +483,12 @@ async def update_tax_profile(
             tax_return.status = "draft"
         db.add(tax_return)
 
-    await db.commit()
+    # Refresh before releasing the connection that holds the request's RLS context.
+    await db.flush()
     await db.refresh(profile)
-    return TaxProfileResponse.model_validate(profile)
+    response = TaxProfileResponse.model_validate(profile)
+    await db.commit()
+    return response
 
 
 @router.get(

@@ -146,8 +146,8 @@ async def get_tax_profile(
     """
     tr = await _get_tax_return(tax_return_id, db, current_user)
     profile = await _get_or_create_profile(tr, db)
-    await db.commit()
     await db.refresh(profile)
+    await db.commit()
     return {
         "tax_return_id": str(tr.id),
         "personal_data": profile.personal_data or {},
@@ -194,8 +194,10 @@ async def execute_and_persist_calculation(
         is_final=False,
     )
     db.add(calc)
-    await db.commit()
+    # Read database-generated fields while the authenticated transaction is active.
+    await db.flush()
     await db.refresh(calc)
+    await db.commit()
     return calc
 
 

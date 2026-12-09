@@ -14,6 +14,7 @@ import uuid
 from unittest.mock import patch
 import pytest
 from httpx import AsyncClient
+from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.document import Document
@@ -188,6 +189,61 @@ async def test_m2_02_partial_profile_update_preserves_data_and_provenance(
     await db_session.refresh(profile)
     assert "_doc_contributions" in profile.income_data
     assert profile.income_data["_doc_contributions"]["doc-1"]["employment_income"] == 100000.0
+
+
+@pytest.mark.asyncio
+async def test_profile_save_and_calculation_refresh_inside_write_transaction(
+    auth_client: AsyncClient,
+    db_session: AsyncSession,
+    test_user: User,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    tax_return = TaxReturn(
+        user_id=str(test_user.id),
+        canton_code="ZH",
+        municipality_code="261",
+        municipality_name="Zürich",
+        tax_year=2026,
+        status="draft",
+    )
+    db_session.add(tax_return)
+    await db_session.commit()
+    return_url = f"/api/v1/tax-returns/{tax_return.id}"
+
+    commit = db_session.commit
+    refresh = db_session.refresh
+    committed = False
+
+    async def track_commit():
+        nonlocal committed
+        await commit()
+        committed = True
+
+    async def refresh_with_request_scope(instance, *args, **kwargs):
+        # Simulate a different pooled PostgreSQL connection after commit.
+        if committed and isinstance(instance, (TaxProfile, TaxCalculation)):
+            raise InvalidRequestError(f"Could not refresh instance {type(instance).__name__}")
+        await refresh(instance, *args, **kwargs)
+
+    with monkeypatch.context() as patch_session:
+        patch_session.setattr(db_session, "commit", track_commit)
+        patch_session.setattr(db_session, "refresh", refresh_with_request_scope)
+        saved = await auth_client.patch(
+            f"{return_url}/profile",
+            json={"income_data": {"net_salary": 85000}},
+        )
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["income_data"]["net_salary"] == 85000
+        assert committed
+
+        committed = False
+        calculated = await auth_client.post(f"{return_url}/calculate")
+        assert calculated.status_code == 200, calculated.text
+        assert calculated.json()["calculation_id"]
+        assert committed
+
+    read_back = await auth_client.get(f"{return_url}/profile")
+    assert read_back.json()["income_data"]["net_salary"] == 85000
 
 
 @pytest.mark.asyncio
