@@ -591,7 +591,7 @@ const rawEn: TranslationDictionary = {
     waitlistEmailPlaceholder: 'you@example.ch',
     waitlistBtn: 'Notify me when available',
     waitlistSuccess: 'Thank you! You are on the waitlist for Canton {canton}.',
-    availableBadge: 'Ready to file',
+    availableBadge: 'Prepare tax return',
     comingSoonBadge: 'Coming soon',
     allCantonsInfoNote: 'Only canton workflows that have been verified and enabled can be used for preparation and export.',
   },

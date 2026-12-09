@@ -42,6 +42,23 @@ interface Props {
   onValidationChange?: (isValid: boolean, missingHint: string) => void
 }
 
+type AddressSuggestion = { label: string; lat: number; lon: number }
+
+async function lookupAddresses(query: string, signal: AbortSignal): Promise<AddressSuggestion[]> {
+  const params = new URLSearchParams({ type: 'locations', origins: 'address', searchText: query, limit: '6' })
+  const response = await fetch(`https://api3.geo.admin.ch/rest/services/ech/SearchServer?${params}`, { signal })
+  if (!response.ok) throw new Error('Address lookup unavailable')
+  const data = await response.json()
+  const results = new Map<string, AddressSuggestion>()
+  for (const { attrs } of data.results || []) {
+    const label = String(attrs?.label || '').replace(/<[^>]+>/g, '').trim()
+    if (label && Number.isFinite(attrs?.lat) && Number.isFinite(attrs?.lon)) {
+      results.set(label, { label, lat: attrs.lat, lon: attrs.lon })
+    }
+  }
+  return [...results.values()]
+}
+
 function SavingsBadge({ amount, isGerman }: { amount?: number | null; isGerman: boolean }) {
   if (!amount || amount <= 0) return null
   return (
@@ -86,7 +103,11 @@ export function TaxQuestions({
       (deductions.commute_km_per_day ? Math.round(Number(deductions.commute_km_per_day) / 2) : 15)
   )
   const [workplaceAddress, setWorkplaceAddress] = useState<string>(deductions.workplace_address || '')
-  const [workplaceSuggestions, setWorkplaceSuggestions] = useState<string[]>([])
+  const [searchWorkplace, setSearchWorkplace] = useState(false)
+  const [workplaceSuggestions, setWorkplaceSuggestions] = useState<AddressSuggestion[]>([])
+  const [workLocation, setWorkLocation] = useState<AddressSuggestion | null>(null)
+  const [routeBusy, setRouteBusy] = useState(false)
+  const [routeMessage, setRouteMessage] = useState('')
   const [oevCost, setOevCost] = useState<number>(deductions.oev_annual_cost || 0)
 
   // 2. Working days & home office
@@ -173,26 +194,17 @@ export function TaxQuestions({
     api.rules.getDeductionRules(cantonCode, taxYear).then(setDeductionRules).catch(() => {})
   }, [cantonCode, taxYear])
 
-  // Free Swiss geo.admin.ch lookup. It only suggests a verified address; the
-  // customer still confirms the work location and actual route distance.
   useEffect(() => {
     const query = workplaceAddress.trim()
-    if (query.length < 3) {
+    if (!searchWorkplace || query.length < 3) {
       setWorkplaceSuggestions([])
       return
     }
     const controller = new AbortController()
     const timer = window.setTimeout(async () => {
       try {
-        const response = await fetch(
-          `https://api3.geo.admin.ch/rest/services/api/SearchServer?type=locations&origins=address&searchText=${encodeURIComponent(query)}&limit=6`,
-          { signal: controller.signal },
-        )
-        const data = await response.json()
-        const values: string[] = ((data as any)?.results || [])
-          .map((item: any) => String(item?.attrs?.label || item?.label || '').replace(/<[^>]+>/g, '').trim())
-          .filter((value: string) => Boolean(value))
-        setWorkplaceSuggestions([...new Set(values)])
+        const locations = await lookupAddresses(query, controller.signal)
+        if (!controller.signal.aborted) setWorkplaceSuggestions(locations)
       } catch (error: any) {
         if (error?.name !== 'AbortError') setWorkplaceSuggestions([])
       }
@@ -201,7 +213,30 @@ export function TaxQuestions({
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [workplaceAddress])
+  }, [workplaceAddress, searchWorkplace])
+
+  const calculateCommuteDistance = async () => {
+    if (!workLocation || routeBusy) return
+    const street = String(personal.address_street || personal.street || '').trim()
+    const postcode = String(personal.address_zip || personal.postal_code || personal.plz || '').trim()
+    if (!street || !/^\d{4}$/.test(postcode)) {
+      setRouteMessage(isGerman ? 'Ergänze zuerst deine Wohnadresse im Steuerprofil oder gib die Distanz manuell ein.' : 'Add your home address to the tax profile or enter the distance manually.')
+      return
+    }
+    setRouteBusy(true)
+    setRouteMessage('')
+    try {
+      const locations = await lookupAddresses(`${street} ${postcode}`, AbortSignal.timeout(5000))
+      const prefix = `${street} ${postcode} `.toLocaleLowerCase('de-CH')
+      const home = locations.find(location => location.label.toLocaleLowerCase('de-CH').startsWith(prefix))
+      if (!home) throw new Error('No matching home address')
+      setCommuteKm(await api.rules.getCommuteDistance(home, workLocation))
+    } catch {
+      setRouteMessage(isGerman ? 'Der Arbeitsweg konnte nicht berechnet werden. Gib die einfache Distanz manuell ein.' : 'The route could not be calculated. Enter the one-way distance manually.')
+    } finally {
+      setRouteBusy(false)
+    }
+  }
 
   // Counterfactual savings lookup from backend calculation (Addendum 1 § 7)
   const savingsByDed = (
@@ -213,8 +248,13 @@ export function TaxQuestions({
     deductionRules?.[level]?.[code]?.max ?? deductionRules?.[level]?.[code]?.value ?? null
 
   const carRatePerKm = taxYear >= 2026 ? 0.75 : 0.7
-  const homeOfficeDaysTotal = homeOfficeDaysPerWeek * 48
+  const savedHomeOfficeDaysPerWeek = deductions.home_office_days_per_week ??
+    (deductions.home_office_days ? Math.round(deductions.home_office_days / 48) : 0)
+  const homeOfficeDaysTotal = deductions.home_office_days != null && homeOfficeDaysPerWeek === savedHomeOfficeDaysPerWeek
+    ? Number(deductions.home_office_days)
+    : homeOfficeDaysPerWeek * 48
   const effectiveDays = Math.max(0, workingDays - homeOfficeDaysTotal - holidays)
+  const mealDays = mealType === 'shift_meals' ? mealShiftDays : mealType === 'none' ? 0 : effectiveDays
 
   const getCommuteEstimate = () => {
     if (commuteMode === 'bike') return 700
@@ -229,10 +269,8 @@ export function TaxQuestions({
   }
 
   const getMealEstimate = () => {
-    if (mealType === 'shift_meals') return Math.min(3200, 15 * mealShiftDays)
-    if (effectiveDays <= 0 || mealType === 'none') return 0
-    if (mealType === 'cheap') return Math.min(1600, 7.5 * effectiveDays)
-    return Math.min(3200, 15 * effectiveDays)
+    if (mealType === 'cheap') return Math.min(1600, 7.5 * mealDays)
+    return Math.min(3200, 15 * mealDays)
   }
 
   const cardById = (id: string) =>
@@ -564,7 +602,13 @@ export function TaxQuestions({
             </label>
             <Input
               value={workplaceAddress}
-              onChange={e => setWorkplaceAddress(e.target.value)}
+              disabled={routeBusy}
+              onChange={e => {
+                setWorkplaceAddress(e.target.value)
+                setSearchWorkplace(true)
+                setWorkLocation(null)
+                setRouteMessage('')
+              }}
               placeholder={isGerman ? 'Strasse, PLZ Ort' : 'Street, postal code, city'}
               autoComplete="off"
               className="h-9 text-xs bg-white rounded-lg"
@@ -574,14 +618,17 @@ export function TaxQuestions({
                 {workplaceSuggestions.map(address => (
                   <button
                     type="button"
-                    key={address}
+                    key={address.label}
                     onClick={() => {
-                      setWorkplaceAddress(address)
+                      setWorkplaceAddress(address.label)
+                      setWorkLocation(address)
+                      setRouteMessage('')
+                      setSearchWorkplace(false)
                       setWorkplaceSuggestions([])
                     }}
                     className="block w-full px-3 py-2 text-left text-xs text-slate-700 hover:bg-emerald-50"
                   >
-                    {address}
+                    {address.label}
                   </button>
                 ))}
               </div>
@@ -625,15 +672,24 @@ export function TaxQuestions({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-amber-200">
                 <div>
-                  <label className="font-bold text-slate-800 block mb-1">
+                  <label htmlFor="commute-distance" className="font-bold text-slate-800 block mb-1">
                     {isGerman ? 'Arbeitsweg einfach in km:' : 'One-way commute (km):'}
                   </label>
                   <Input
+                    id="commute-distance"
                     type="number"
+                    min={0}
+                    step={0.1}
+                    disabled={routeBusy}
                     value={commuteKm}
                     onChange={e => setCommuteKm(Number(e.target.value))}
                     className="h-8 text-xs bg-white font-mono rounded-lg"
                   />
+                  <Button type="button" size="sm" variant="outline" className="mt-2"
+                    disabled={!workLocation || routeBusy} onClick={calculateCommuteDistance}>
+                    {isGerman ? 'Arbeitsweg berechnen' : 'Calculate commute distance'}
+                  </Button>
+                  {routeMessage && <p role="status" className="mt-1 text-amber-900">{routeMessage}</p>}
                 </div>
               </div>
               {!carReason && (
@@ -759,7 +815,7 @@ export function TaxQuestions({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-[#1E7B52]" />
-              <span>{cardTitle('q03_meals', '3.', 'Can you go home for lunch?', 'Kannst du über Mittag nach Hause?')}</span>
+              <span>{isGerman ? 'Kannst du über Mittag nach Hause?' : 'Can you go home for lunch?'}</span>
             </CardTitle>
             <div className="flex items-center gap-2">
               <SavingsBadge amount={savingsByDed.meals} isGerman={isGerman} />
@@ -775,6 +831,15 @@ export function TaxQuestions({
                 : 'Box G (canteen / lunch checks) was detected on your salary certificate. Please confirm the applicable option.')
               : cardSub('q03_meals', 'A meal deduction only applies when you cannot reasonably go home for lunch.', 'Ein Verpflegungsabzug ist nur möglich, wenn du über Mittag nicht zumutbar nach Hause gehen kannst.')}
           </CardDescription>
+          {mealType !== 'none' && (
+            <p className="text-xs text-slate-600">
+              {mealType === 'shift_meals'
+                ? (isGerman ? `${mealDays} ausgewiesene Schichttage` : `${mealDays} documented shift days`)
+                : (isGerman
+                  ? `${mealDays} Verpflegungstage = ${workingDays} Arbeitstage − ${holidays} Ferientage − ${homeOfficeDaysTotal} Homeoffice-Tage (mindestens 0).`
+                  : `${mealDays} meal days = ${workingDays} workdays − ${holidays} vacation days − ${homeOfficeDaysTotal} remote-work days (minimum 0).`)}
+            </p>
+          )}
         </CardHeader>
 
         <CardContent className="pt-4">
@@ -1150,7 +1215,7 @@ export function TaxQuestions({
           <CardDescription className="text-xs text-slate-500">
             {ruleMax('health_insurance') !== null
               ? (isGerman ? `Gib den bezahlten Betrag ein; der Abzug wird gemäss Steuerregel auf CHF ${Number(ruleMax('health_insurance')).toLocaleString('de-CH')} begrenzt.` : `Enter the amount paid; the deduction is capped at CHF ${Number(ruleMax('health_insurance')).toLocaleString('de-CH')} under the tax rules.`)
-              : cardSub('q13_health_insurance', 'Listed on your annual health insurer summary (enter 0 if none).', 'Steht auf der Jahresübersicht deiner Krankenkasse.')}
+              : (isGerman ? 'Steht auf der Jahresübersicht deiner Krankenkasse.' : 'Listed on your annual health insurer summary (enter 0 if none).')}
             {' '}{isGerman ? 'Betrag nach Abzug der Prämienverbilligung.' : 'Enter the amount after deducting premium subsidies.'}
           </CardDescription>
         </CardHeader>

@@ -5,6 +5,7 @@
  */
 const { test, expect } = require('@playwright/test');
 const {
+  BACKEND_URL,
   FRONTEND_URL,
   captureEvidence,
   createTestUser,
@@ -84,6 +85,39 @@ test.describe('Scenario 04: Questions and Profile Complete', () => {
     await expect(page.getByText('Angaben erfolgreich gespeichert', { exact: true })).toBeVisible();
   });
 
+  test('4.5 An address selection can fill the one-way driving distance', async ({ page, context }) => {
+    const profile = await fetch(`${BACKEND_URL}/tax-returns/${taxReturn.id}/profile`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${user.accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ personal_data: { address_street: 'Bahnhofplatz 1', address_zip: '8001' } }),
+    });
+    expect(profile.ok).toBeTruthy();
+    await page.route('https://api3.geo.admin.ch/**', route => {
+      const query = new URL(route.request().url()).searchParams.get('searchText');
+      const attrs = query.startsWith('Bahnhofplatz')
+        ? { label: 'Bahnhofplatz 1 <b>8001 Zürich</b>', lat: 47.38, lon: 8.54 }
+        : { label: 'Technikumstrasse 9 <b>8400 Winterthur</b>', lat: 47.50, lon: 8.73 };
+      return route.fulfill({ json: { results: [{ attrs }] }, headers: { 'access-control-allow-origin': '*' } });
+    });
+    await page.route('**/rules/commute-distance', async route => {
+      expect(route.request().postDataJSON()).toMatchObject({
+        home: { lat: 47.38, lon: 8.54 },
+        work: { lat: 47.50, lon: 8.73 },
+      });
+      await route.fulfill({ json: { kilometres: 23.4 }, headers: {
+        'access-control-allow-origin': FRONTEND_URL,
+        'access-control-allow-credentials': 'true',
+      } });
+    });
+    await setAuthSession(context, user);
+    await page.goto(`${FRONTEND_URL}/tax-returns/${taxReturn.id}?step=questions`);
+    await page.locator('button:has-text("Auto")').first().click();
+    await page.getByPlaceholder('Strasse, PLZ Ort').fill('Technikumstrasse 9');
+    await page.getByRole('button', { name: 'Technikumstrasse 9 8400 Winterthur' }).click();
+    await page.getByRole('button', { name: 'Arbeitsweg berechnen' }).click();
+    await expect(page.getByLabel('Arbeitsweg einfach in km:')).toHaveValue('23.4');
+  });
+
   test('4.3 Step 4: Complete profile with manual securities and bank accounts', async ({ page, context }) => {
     await setAuthSession(context, user);
     await page.goto(`${FRONTEND_URL}/tax-returns/${taxReturn.id}?step=complete`);
@@ -113,6 +147,10 @@ test.describe('Scenario 04: Questions and Profile Complete', () => {
     // Click "Änderungen speichern"
     await page.locator('button:has-text("Änderungen speichern")').click();
     await expect(page.getByText('Angaben gespeichert', { exact: true })).toBeVisible();
+    await page.reload();
+    const savedPosition = page.locator('table tbody tr').first();
+    await expect(savedPosition.locator('input[type="number"]').nth(0)).toHaveValue('45000');
+    await expect(savedPosition.locator('input[type="number"]').nth(1)).toHaveValue('450');
   });
 
   test('4.4 Remove position and verify backward/forward persistence', async ({ page, context }) => {

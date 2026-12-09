@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Literal, Optional, Union
 from uuid import UUID, uuid4
 from datetime import datetime
+from decimal import Decimal, ROUND_HALF_UP
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -91,6 +92,8 @@ class BankAccount(BaseModel):
 
 
 class SecurityPosition(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     isin: Optional[str] = None
     name: Optional[str] = None
     quantity: Optional[float] = None
@@ -150,12 +153,17 @@ class DeductionsData(BaseModel):
     pillar2_contributions: Optional[float] = None
     pillar3a_contributions: Optional[float] = None
     health_insurance_premiums: Optional[float] = None
-    medical_expenses: Optional[float] = None
+    medical_expenses: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
     alimony_paid: Optional[float] = None
     childcare_expenses: Optional[float] = None
     donations: Optional[float] = None
     debt_interest: Optional[float] = None
     other_deductions: List[OtherDeduction] = Field(default_factory=list)
+
+    @field_validator("medical_expenses")
+    @classmethod
+    def round_medical_expenses_to_whole_francs(cls, value: Optional[float]) -> Optional[float]:
+        return float(Decimal(str(value)).to_integral_value(rounding=ROUND_HALF_UP)) if value is not None else None
 
 
 class Mortgage(BaseModel):

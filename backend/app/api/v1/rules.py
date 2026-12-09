@@ -4,11 +4,15 @@ API Router for Deduction Rules and Contextual Info Texts — Milestone 2, Part A
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any, Dict, List, Optional
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, status
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import get_current_user, get_current_admin_user
 from app.models.user import User
@@ -19,6 +23,37 @@ from app.services.rules_data_service import rules_data_service
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Tax Rules & Info"])
+
+
+class CommutePoint(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+
+
+class CommuteRoute(BaseModel):
+    home: CommutePoint
+    work: CommutePoint
+
+
+@router.post("/rules/commute-distance", summary="Calculate one-way driving distance")
+async def commute_distance(
+    route: CommuteRoute,
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, float]:
+    if not settings.COMMUTE_OSRM_URL:
+        raise HTTPException(status_code=503, detail="Route calculation is unavailable.")
+    base_url = str(settings.COMMUTE_OSRM_URL).rstrip("/")
+    points = f"{route.home.lon},{route.home.lat};{route.work.lon},{route.work.lat}"
+    try:
+        async with httpx.AsyncClient(timeout=6) as client:
+            response = await client.get(f"{base_url}/route/v1/driving/{points}", params={"overview": "false"})
+            response.raise_for_status()
+        distance = float(response.json()["routes"][0]["distance"])
+        if math.isfinite(distance) and distance >= 0:
+            return {"kilometres": round(distance / 1000, 1)}
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError):
+        pass
+    raise HTTPException(status_code=503, detail="Route calculation is unavailable.")
 
 
 @router.get(
@@ -62,6 +97,7 @@ async def list_deduction_rules(
     return {
         "canton": canton.upper(),
         "tax_year": tax_year,
+        "donations_min": rules_data_service.get_federal_rules(tax_year).get("donations_min"),
         "canton_rules": {k: _serialize(v) for k, v in canton_rules.items()},
         "federal_rules": {k: _serialize(v) for k, v in federal_rules.items()},
     }

@@ -174,7 +174,8 @@ test.describe('Scenario 11: Language Toggle & Bilingual Verification (DE / EN)',
 
     // Switch to English
     await langSwitcher.click();
-    await expect(page.locator('text=Official Spouse Confirmation').first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Invalid Link' })).toBeVisible();
+    await expect(page.getByText('Invalid or expired confirmation link.')).toBeVisible();
 
     // Capture English Partner Confirmation
     await captureEvidence(page, 'sc11_08_partner_en', 'Partner confirmation page in English');
@@ -182,7 +183,7 @@ test.describe('Scenario 11: Language Toggle & Bilingual Verification (DE / EN)',
     // Switch back to German
     const deButton = page.locator('button:has-text("DE")').first();
     await deButton.click();
-    await expect(page.locator('text=Offizielle Partner-Bestätigung').first()).toBeVisible();
+    await expect(page.getByText('Ungültiger oder abgelaufener Bestätigungslink.')).toBeVisible();
 
     // Capture German Partner Confirmation
     await captureEvidence(page, 'sc11_09_partner_de', 'Partner confirmation page in German');

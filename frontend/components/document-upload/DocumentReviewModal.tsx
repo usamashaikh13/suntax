@@ -193,6 +193,8 @@ export function DocumentReviewModal({
       'raw_text',
       'text',
       'ocr_text',
+      'error',
+      'error_message',
       'file_url',
       'url',
     ]);
@@ -324,7 +326,7 @@ export function DocumentReviewModal({
     } catch (err: any) {
       toast({
         title: isGerman ? 'Speichern fehlgeschlagen' : 'Save failed',
-        description: formatApiError(err, isGerman ? 'Konnte Felder nicht aktualisieren.' : 'Could not update document fields.'),
+        description: isGerman ? 'Konnte Felder nicht aktualisieren.' : formatApiError(err, 'Could not update document fields.'),
         variant: 'destructive',
       });
     } finally {
@@ -355,7 +357,7 @@ export function DocumentReviewModal({
     } catch (err: any) {
       toast({
         title: isGerman ? 'Wiederholung fehlgeschlagen' : 'Retry failed',
-        description: formatApiError(err, isGerman ? 'Konnte OCR nicht erneut starten.' : 'Unable to retry OCR at this time.'),
+        description: isGerman ? 'Konnte OCR nicht erneut starten.' : formatApiError(err, 'Unable to retry OCR at this time.'),
         variant: 'destructive',
       });
     } finally {
@@ -418,9 +420,15 @@ export function DocumentReviewModal({
                 : 'The AHV number on this document does not match an AHV number on the tax profile. Check who the document belongs to before applying it.'}
             </p>
           )}
-          {isGerman && /timed out|exceeded time limit/i.test(String(doc?.extracted_data?._error_message || '')) && (
+          {['error', 'failed'].includes(String(doc?.processing_status)) && (
             <p role="alert" className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
-              Das Einlesen hat zu lange gedauert. Versuche es erneut oder lade eine kleinere, gut lesbare Datei hoch.
+              {/timed out|exceeded time limit/i.test(String(doc?.extracted_data?._error_message || ''))
+                ? (isGerman
+                  ? 'Das Einlesen hat zu lange gedauert. Versuche es erneut oder lade eine kleinere, gut lesbare Datei hoch.'
+                  : 'Reading the document took too long. Try again or upload a smaller, legible file.')
+                : (isGerman
+                  ? 'Das Dokument konnte nicht gelesen werden. Versuche es erneut oder lade eine gut lesbare Datei hoch.'
+                  : 'The document could not be read. Try again or upload a legible file.')}
             </p>
           )}
           {/* Classification & Confidence Banner */}

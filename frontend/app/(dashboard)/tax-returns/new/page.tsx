@@ -177,11 +177,19 @@ export default function NewTaxReturnPage() {
         await api.taxProfile.update(created.id, 'personal_data', {
           civil_status: civilStatus,
           children_count: numChildren,
-          plz: plz.trim(),
+          postal_code: plz.trim(),
+          address_zip: plz.trim(),
+          home_ownership_excluded: eligibility.ownershipConfirmed && eligibility.ownsHomeOrApartment === false,
           municipality_name: selectedMuni.name,
           municipality_code: selectedMuni.bfs,
         })
-      } catch {}
+      } catch {
+        toast({
+          title: isGerman ? 'Startangaben konnten nicht übernommen werden' : 'Initial details could not be saved',
+          description: isGerman ? 'Bitte ergänze die Angaben im ersten Schritt.' : 'Please complete the details in the first step.',
+          variant: 'destructive',
+        })
+      }
 
       toast({
         title: isGerman ? 'Steuererklärung eröffnet' : 'Tax return created',

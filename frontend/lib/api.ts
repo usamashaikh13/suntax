@@ -900,6 +900,7 @@ export const taxEngineApi = {
     });
     return response.data;
   },
+
 };
 
 // ─── AI Assistant API ─────────────────────────────────────────────────────────
@@ -966,6 +967,14 @@ export const configApi = {
 };
 
 export const rulesApi = {
+  async getCommuteDistance(home: { lat: number; lon: number }, work: { lat: number; lon: number }) {
+    const response = await apiClient.post<{ kilometres: number }>('/rules/commute-distance', {
+      home: { lat: home.lat, lon: home.lon },
+      work: { lat: work.lat, lon: work.lon },
+    });
+    return response.data.kilometres;
+  },
+
   async getDeductionRules(canton: string = 'ZH', taxYear: number = 2025): Promise<any> {
     const response = await apiClient.get('/rules/deduction-rules', {
       params: { canton, tax_year: taxYear },

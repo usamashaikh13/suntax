@@ -51,13 +51,8 @@ function PartnerConfirmContent() {
           setSuccess(true)
         }
       })
-      .catch((err: any) => {
-        const msg = err?.response?.data?.detail || (
-          isGerman
-            ? 'Ungültiger oder abgelaufener Bestätigungslink.'
-            : 'Invalid or expired confirmation link.'
-        )
-        setError(msg)
+      .catch(() => {
+        setError(isGerman ? 'Ungültiger oder abgelaufener Bestätigungslink.' : 'Invalid or expired confirmation link.')
       })
       .finally(() => setLoading(false))
   }, [token, isGerman])
@@ -75,13 +70,8 @@ function PartnerConfirmContent() {
         full_name: fullName.trim(),
       })
       setSuccess(true)
-    } catch (err: any) {
-      const msg = err?.response?.data?.detail || (
-        isGerman
-          ? 'Bestätigung fehlgeschlagen. Bitte versuche es erneut.'
-          : 'Confirmation failed. Please try again.'
-      )
-      setError(msg)
+    } catch {
+      setError(isGerman ? 'Bestätigung fehlgeschlagen. Bitte versuche es erneut.' : 'Confirmation failed. Please try again.')
     } finally {
       setSubmitting(false)
     }

@@ -26,17 +26,21 @@ export default function TaxReturnsPage() {
   const { t, isGerman, dict } = useTranslation();
   const [taxReturns, setTaxReturns] = useState<TaxReturn[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'draft' | 'in_progress' | 'confirmed'>('all');
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const load = async () => {
+    setLoading(true);
+    setLoadFailed(false);
     try {
       const response = await api.taxReturns.list();
       const list = Array.isArray(response) ? response : response?.items || [];
       setTaxReturns(list);
     } catch {
+      setLoadFailed(true);
       toast({
         title: t('returns.loadErrorToast'),
         variant: 'destructive',
@@ -230,7 +234,12 @@ export default function TaxReturnsPage() {
       </div>
 
       {/* Returns List */}
-      {filteredReturns.length === 0 ? (
+      {loadFailed ? (
+        <div role="alert" className="rounded-xl border border-red-200 p-5 text-sm">
+          <p>{isGerman ? 'Die Steuererklärungen konnten nicht geladen werden.' : 'Tax returns could not be loaded.'}</p>
+          <Button className="mt-3" variant="outline" onClick={load}>{isGerman ? 'Erneut versuchen' : 'Try again'}</Button>
+        </div>
+      ) : filteredReturns.length === 0 ? (
         <Card className="border-dashed border-2 border-slate-200 bg-slate-50/50 rounded-2xl">
           <CardContent className="py-16 text-center space-y-4">
             <div className="h-14 w-14 rounded-2xl bg-emerald-50 text-[#1E7B52] border border-emerald-200 flex items-center justify-center mx-auto shadow-xs">

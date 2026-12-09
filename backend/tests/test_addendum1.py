@@ -19,9 +19,11 @@ from types import SimpleNamespace as NS
 
 import fitz
 import pytest
-from httpx import AsyncClient
+from httpx import AsyncClient, MockTransport, Response
+from pydantic import AnyHttpUrl
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1 import rules
 from app.core.config import settings
 from app.models.tax_calculation import TaxCalculation
 from app.models.tax_profile import TaxProfile
@@ -37,6 +39,27 @@ from app.services.tax_engine_service import (
     TaxRuleLoader,
 )
 from app.services.xml_export_service import generate_ech_xml
+
+
+@pytest.mark.asyncio
+async def test_commute_distance_uses_configured_router(auth_client, monkeypatch):
+    points = {"home": {"lat": 47.38, "lon": 8.54}, "work": {"lat": 47.50, "lon": 8.73}}
+    endpoint = "/api/v1/rules/commute-distance"
+    monkeypatch.setattr(settings, "COMMUTE_OSRM_URL", None)
+    assert (await auth_client.post(endpoint, json=points)).status_code == 503
+
+    def route_response(request):
+        assert request.url.host == "routing.example.com"
+        assert request.url.path == "/route/v1/driving/8.54,47.38;8.73,47.5"
+        return Response(200, json={"routes": [{"distance": 23402}]})
+
+    monkeypatch.setattr(settings, "COMMUTE_OSRM_URL", AnyHttpUrl("https://routing.example.com"))
+    monkeypatch.setattr(rules.httpx, "AsyncClient", lambda **kwargs: AsyncClient(
+        transport=MockTransport(route_response), **kwargs
+    ))
+    result = await auth_client.post(endpoint, json=points)
+    assert result.status_code == 200
+    assert result.json() == {"kilometres": 23.4}
 
 
 # ── § 1 Brand Name Centralization ─────────────────────────────────────────────

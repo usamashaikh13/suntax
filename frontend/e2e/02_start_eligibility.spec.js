@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const {
+  BACKEND_URL,
   captureEvidence,
   createTestUser,
   setAuthSession,
@@ -135,13 +136,24 @@ test.describe('Scenario 2: Start and Eligibility', () => {
     await proceedBtn.click();
 
     // Expect navigation to newly created return /tax-returns/[id]
-    await expect(page).toHaveURL(/\/tax-returns\/[a-zA-Z0-9_-]+/, { timeout: 15000 });
+    const createdReturnUrl = /\/tax-returns\/[a-f0-9-]{36}(?:\?|$)/;
+    await expect(page).toHaveURL(createdReturnUrl, { timeout: 15000 });
     await expect(page.locator('text=Kurz zu dir').or(page.locator('text=Dokumente')).first()).toBeVisible({ timeout: 15000 });
     await captureEvidence(page, 'sc02_07_dossier_created', 'Dossier created via UI in Step 1/2');
 
     // Reload page to verify persistence
     await page.reload();
-    await expect(page).toHaveURL(/\/tax-returns\/[a-zA-Z0-9_-]+/);
+    await expect(page).toHaveURL(createdReturnUrl);
+    const id = new URL(page.url()).pathname.split('/').pop();
+    const saved = await fetch(`${BACKEND_URL}/tax-returns/${id}/profile`, {
+      headers: { Authorization: `Bearer ${user.accessToken}` },
+    });
+    expect(saved.ok).toBeTruthy();
+    expect((await saved.json()).personal_data).toMatchObject({
+      postal_code: '8001',
+      address_zip: '8001',
+      home_ownership_excluded: true,
+    });
     await captureEvidence(page, 'sc02_08_draft_resumed_after_reload', 'Dossier values persisted after browser reload');
   });
 });

@@ -207,8 +207,11 @@ export default function TaxReturnDetailPage() {
         setProfile(prof)
         if (prof?.personal_data) {
           const pd = prof.personal_data as any
-          if (pd.postal_code) setStartPlz(pd.postal_code)
-          if (pd.marital_status) setStartCivilStatus(pd.marital_status)
+          if (pd.postal_code || pd.plz || pd.address_zip) setStartPlz(String(pd.postal_code || pd.plz || pd.address_zip))
+          if (pd.marital_status || pd.civil_status) setStartCivilStatus(pd.marital_status || pd.civil_status)
+          if (typeof pd.home_ownership_excluded === 'boolean') {
+            setStartFit(previous => [...previous.slice(0, 3), pd.home_ownership_excluded])
+          }
           if (pd.children_count !== undefined) setStartKids(Number(pd.children_count))
           if (pd.date_of_birth || pd.birth_date) setStartDob(pd.date_of_birth || pd.birth_date)
           if (pd.ahv_number || pd.vn) setStartAhv(pd.ahv_number || pd.vn)
@@ -368,7 +371,9 @@ export default function TaxReturnDetailPage() {
         personal_data: {
           ...existingPersonal,
           postal_code: startPlz || (existingPersonal as any)?.postal_code || (existingPersonal as any)?.address_zip,
+          ...(startPlz ? { address_zip: startPlz } : {}),
           marital_status: startCivilStatus,
+          home_ownership_excluded: startFit[3],
           children_count: startKids,
           canton_code: selectedMunicipality?.canton || startPlzResult?.default_canton || taxReturn?.canton_code,
           ...(selectedMunicipality ? { municipality_code: selectedMunicipality.bfs, municipality_name: selectedMunicipality.name } : {}),

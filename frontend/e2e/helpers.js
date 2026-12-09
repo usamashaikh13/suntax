@@ -3,6 +3,7 @@
  */
 const path = require('path');
 const fs = require('fs');
+const { createHmac } = require('node:crypto');
 
 const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:8000/api/v1';
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
@@ -54,11 +55,21 @@ async function createTestUser(prefix = 'tester') {
   let accessToken = loginData.access_token;
   let refreshToken = loginData.refresh_token;
 
-  if (loginData.two_factor_required && loginData.temp_token) {
+  if (loginData.two_factor_enrollment_required && loginData.temp_token && loginData.two_factor_setup_secret) {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    const bits = [...loginData.two_factor_setup_secret.replace(/=+$/, '')]
+      .map(char => alphabet.indexOf(char).toString(2).padStart(5, '0'))
+      .join('');
+    const secret = Buffer.from((bits.match(/.{8}/g) || []).map(byte => parseInt(byte, 2)));
+    const counter = Buffer.alloc(8);
+    counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+    const digest = createHmac('sha1', secret).update(counter).digest();
+    const offset = digest[digest.length - 1] & 0x0f;
+    const code = String((digest.readUInt32BE(offset) & 0x7fffffff) % 1000000).padStart(6, '0');
     const twoFaRes = await fetch(`${BACKEND_URL}/auth/login/2fa`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ temp_token: loginData.temp_token, code: '123456' }),
+      body: JSON.stringify({ temp_token: loginData.temp_token, code }),
     });
     if (twoFaRes.ok) {
       const twoFaData = await twoFaRes.json();
@@ -66,6 +77,7 @@ async function createTestUser(prefix = 'tester') {
       refreshToken = twoFaData.refresh_token;
     }
   }
+  if (!accessToken) throw new Error('Could not authenticate the new synthetic test user');
 
   return {
     email,

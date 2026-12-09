@@ -42,6 +42,7 @@ export default function DashboardPage() {
   const [activeProfile, setActiveProfile] = useState<TaxProfile | null>(null);
   const [activeCalculation, setActiveCalculation] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [returnsLoadFailed, setReturnsLoadFailed] = useState(false);
 
   // Status configuration helper
   const getStatusConfig = (status: string) => {
@@ -133,6 +134,7 @@ export default function DashboardPage() {
           } catch {}
         }
       } catch (e) {
+        setReturnsLoadFailed(true);
         console.error(e);
       } finally {
         setLoading(false);
@@ -612,7 +614,14 @@ export default function DashboardPage() {
             )}
           </div>
 
-          {taxReturns.length === 0 ? (
+          {returnsLoadFailed ? (
+            <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+              {isGerman ? 'Deine Steuererklärungen konnten nicht geladen werden.' : 'Your tax returns could not be loaded.'}
+              <Button variant="outline" size="sm" className="ml-3" onClick={() => window.location.reload()}>
+                {isGerman ? 'Erneut versuchen' : 'Try again'}
+              </Button>
+            </div>
+          ) : taxReturns.length === 0 ? (
             <Card className="border-dashed border-2 border-slate-200 bg-slate-50/50">
               <CardContent className="p-8 text-center space-y-4">
                 <div className="h-12 w-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto shadow-xs">

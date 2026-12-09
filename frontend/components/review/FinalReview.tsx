@@ -1081,6 +1081,13 @@ export function FinalReview({
                 </Button>
               )}
             </div>
+            {!isPaid && cantonAvailable && (!receiptCheck || Boolean(receiptCheck.required_missing?.length)) && (
+              <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                {receiptCheck
+                  ? (isGerman ? 'Es fehlen Pflichtbelege. Lade die oben aufgeführten Belege vor der Zahlung hoch.' : 'Required documents are missing. Upload the documents listed above before paying.')
+                  : (isGerman ? 'Die Pflichtbelege konnten noch nicht geprüft werden. Prüfe deine Belege vor der Zahlung.' : 'Required documents could not be checked yet. Review your documents before paying.')}
+              </p>
+            )}
           </CardContent>
         </Card>
       )}

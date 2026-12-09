@@ -59,6 +59,10 @@ FROM python:3.12-slim AS production
 
 WORKDIR /app
 
+# The OCR worker serializes documents. Limit each Tesseract process as well
+# to avoid OpenMP oversubscription on shared CPU instances.
+ENV OMP_THREAD_LIMIT=1
+
 # Runtime system libraries only
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \

@@ -86,6 +86,15 @@ export function TaxProfileViewer({
   const { toast } = useToast();
   const { isGerman } = useTranslation();
   const [saving, setSaving] = useState(false);
+  const [donationsMin, setDonationsMin] = useState<number | null>(null);
+  useEffect(() => {
+    let active = true;
+    setDonationsMin(null);
+    api.rules.getDeductionRules(cantonCode, taxYear)
+      .then(data => { if (active) setDonationsMin(data?.donations_min ?? null); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [cantonCode, taxYear]);
   const [localProfile, setLocalProfile] = useState<TaxProfile>(profile);
   const [birthDate, setBirthDate] = useState(() => parseDateParts((profile.personal_data as any)?.date_of_birth || (profile.personal_data as any)?.birth_date));
   const savingsByDed = (
@@ -132,6 +141,7 @@ export function TaxProfileViewer({
     list[index] = { ...list[index], [key]: value };
     // Maintain both standard and short keys
     if (key === 'tax_value') list[index].val = value;
+    if (key === 'tax_value') list[index].value_chf = value;
     if (key === 'val') list[index].tax_value = value;
     if (key === 'gross_revenue_with_tax') list[index].mit = value;
     if (key === 'mit') list[index].gross_revenue_with_tax = value;
@@ -568,6 +578,13 @@ export function TaxProfileViewer({
                   className="h-8 text-xs mt-1 rounded-lg"
                   placeholder="0.00"
                 />
+                {donationsMin !== null && dedData.donations > 0 && dedData.donations < donationsMin && (
+                  <p role="status" className="mt-1 text-xs text-amber-800">
+                    {isGerman
+                      ? `Spenden unter CHF ${donationsMin} werden bei der Bundessteuer nicht abgezogen.`
+                      : `Donations below CHF ${donationsMin} are not deductible for federal tax.`}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -593,7 +610,9 @@ export function TaxProfileViewer({
                 <Input
                   type="number"
                   value={dedData.medical_expenses || ''}
-                  onChange={(e) => updateSectionField('deductions_data', 'medical_expenses', parseFloat(e.target.value) || 0)}
+                  min={0}
+                  step={1}
+                  onChange={(e) => updateSectionField('deductions_data', 'medical_expenses', Math.max(0, Math.round(Number(e.target.value) || 0)))}
                   className="h-8 text-xs mt-1 rounded-lg"
                   placeholder="0.00"
                 />
