@@ -359,6 +359,52 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml \
 
 ---
 
+## Private commute routing
+
+On a Docker host running SunTax, add the routing Compose override to run OSRM on
+an internal network shared with the backend. The router has no published port.
+The frontend continues to offer manual distance entry when routing is unavailable.
+
+Prepare the Swiss driving graph on a machine with Docker and enough disk and RAM
+for preprocessing. Keep the graph directory outside the Git checkout.
+
+```bash
+export OSRM_GRAPH_DIR="$PWD/../suntax-routing-data"
+mkdir -p "$OSRM_GRAPH_DIR"
+curl --fail --location \
+  https://download.geofabrik.de/europe/switzerland/switzerland-latest.osm.pbf \
+  --output "$OSRM_GRAPH_DIR/switzerland.osm.pbf"
+osrm_image=ghcr.io/project-osrm/osrm-backend:26.11.0-debian
+docker run --rm -v "$OSRM_GRAPH_DIR:/data" "$osrm_image" \
+  osrm-extract -p /opt/car.lua /data/switzerland.osm.pbf
+docker run --rm -v "$OSRM_GRAPH_DIR:/data" "$osrm_image" \
+  osrm-partition /data/switzerland.osrm
+docker run --rm -v "$OSRM_GRAPH_DIR:/data" "$osrm_image" \
+  osrm-customize /data/switzerland.osrm
+docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+  -f docker-compose.routing.yml up -d --build osrm backend
+```
+
+Verify the private router from the backend container with coordinates for public
+landmarks, then verify the address selection and resulting kilometres in SunTax.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+  -f docker-compose.routing.yml exec backend curl --fail --silent \
+  'http://osrm:5000/route/v1/driving/8.5402,47.3769;8.7233,47.4999?overview=false'
+```
+
+Keep the graph files and router version together. Build map updates in a new
+directory before switching `OSRM_GRAPH_DIR` and recreating the router. For a
+separately hosted backend, set `COMMUTE_OSRM_URL` to the approved router's
+reachable base URL, through a private connection or an authenticated HTTPS
+gateway. If the gateway uses bearer authentication, set `COMMUTE_OSRM_TOKEN` in
+the backend's secret settings. Keep route URLs out of proxy access logs because
+they carry coordinates.
+
+Map data comes from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
+via [Geofabrik](https://download.geofabrik.de/europe/switzerland.html).
+
 ## Troubleshooting
 
 ### Container won't start

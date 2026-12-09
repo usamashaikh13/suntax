@@ -20,7 +20,7 @@ from types import SimpleNamespace as NS
 import fitz
 import pytest
 from httpx import AsyncClient, MockTransport, Response
-from pydantic import AnyHttpUrl
+from pydantic import AnyHttpUrl, SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1 import rules
@@ -51,9 +51,11 @@ async def test_commute_distance_uses_configured_router(auth_client, monkeypatch)
     def route_response(request):
         assert request.url.host == "routing.example.com"
         assert request.url.path == "/route/v1/driving/8.54,47.38;8.73,47.5"
+        assert request.headers["Authorization"] == "Bearer test-routing-token"
         return Response(200, json={"routes": [{"distance": 23402}]})
 
     monkeypatch.setattr(settings, "COMMUTE_OSRM_URL", AnyHttpUrl("https://routing.example.com"))
+    monkeypatch.setattr(settings, "COMMUTE_OSRM_TOKEN", SecretStr("test-routing-token"))
     monkeypatch.setattr(rules.httpx, "AsyncClient", lambda **kwargs: AsyncClient(
         transport=MockTransport(route_response), **kwargs
     ))

@@ -1,0 +1,34 @@
+services:
+  backend:
+    environment:
+      COMMUTE_OSRM_URL: http://osrm:5000
+    networks:
+      - suntax_net
+      - routing_net
+
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:26.11.0-debian
+    command:
+      - osrm-routed
+      - --algorithm
+      - mld
+      - --mmap
+      - --verbosity
+      - WARNING
+      - --max-viaroute-size
+      - "2"
+      - /data/switzerland.osrm
+    restart: unless-stopped
+    volumes:
+      - type: bind
+        source: ${OSRM_GRAPH_DIR:?Set OSRM_GRAPH_DIR to the prepared Swiss OSRM graph directory}
+        target: /data
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - routing_net
+
+networks:
+  routing_net:
+    internal: true

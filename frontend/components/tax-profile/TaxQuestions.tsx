@@ -689,6 +689,10 @@ export function TaxQuestions({
                     disabled={!workLocation || routeBusy} onClick={calculateCommuteDistance}>
                     {isGerman ? 'Arbeitsweg berechnen' : 'Calculate commute distance'}
                   </Button>
+                  <a className="mt-1 block text-[11px] text-slate-600 underline"
+                    href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+                    {isGerman ? '© OpenStreetMap-Mitwirkende' : '© OpenStreetMap contributors'}
+                  </a>
                   {routeMessage && <p role="status" className="mt-1 text-amber-900">{routeMessage}</p>}
                 </div>
               </div>

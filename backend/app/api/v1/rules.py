@@ -44,8 +44,11 @@ async def commute_distance(
         raise HTTPException(status_code=503, detail="Route calculation is unavailable.")
     base_url = str(settings.COMMUTE_OSRM_URL).rstrip("/")
     points = f"{route.home.lon},{route.home.lat};{route.work.lon},{route.work.lat}"
+    headers = {}
+    if settings.COMMUTE_OSRM_TOKEN:
+        headers["Authorization"] = f"Bearer {settings.COMMUTE_OSRM_TOKEN.get_secret_value()}"
     try:
-        async with httpx.AsyncClient(timeout=6) as client:
+        async with httpx.AsyncClient(timeout=6, headers=headers, trust_env=False) as client:
             response = await client.get(f"{base_url}/route/v1/driving/{points}", params={"overview": "false"})
             response.raise_for_status()
         distance = float(response.json()["routes"][0]["distance"])
