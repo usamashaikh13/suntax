@@ -463,12 +463,16 @@ class Ech0119ExportService:
         civil_status_code = _parse_civil_status_code(pd.get("civil_status") or pd.get("marital_status"))
         is_married = civil_status_code in ("2", "5")
 
-        # Art. 113 DBG: Married or registered partners assessed jointly require complete spouse data
+        pd2 = dict(pd.get("partner2") or pd.get("spouse") or {})
+        for key in ("first_name", "last_name", "ahv_number", "date_of_birth"):
+            if pd.get(f"spouse_{key}"):
+                pd2[key] = pd[f"spouse_{key}"]
+
+        # Joint filing uses the same partner identity fields as the saved profile.
         if is_married:
-            pd2_check = pd.get("partner2") or pd.get("spouse") or {}
-            p2_first_check = str(pd2_check.get("first_name") or "").strip()
-            p2_last_check = str(pd2_check.get("last_name") or "").strip()
-            raw_ahv2_check = pd2_check.get("ahv_number") or pd2_check.get("vn")
+            p2_first_check = str(pd2.get("first_name") or "").strip()
+            p2_last_check = str(pd2.get("last_name") or "").strip()
+            raw_ahv2_check = pd2.get("ahv_number") or pd2.get("vn")
             ahv2_clean = _clean_ahv(raw_ahv2_check) if raw_ahv2_check else ""
             if not p2_first_check or not p2_last_check:
                 raise ValueError(
@@ -648,7 +652,6 @@ class Ech0119ExportService:
         _sub_ns(tax_muni, NS_0007, "cantonAbbreviation", canton_code)
 
         # Person Data Partner 2 (if married and partner2 data actually provided)
-        pd2 = pd.get("partner2") or pd.get("spouse") or {}
         if is_married and pd2 and (pd2.get("first_name") or pd2.get("last_name") or pd2.get("ahv_number")):
             p2 = _sub(main_form, "personDataPartner2")
             p2_id = _sub(p2, "personIdentification")
@@ -710,6 +713,31 @@ class Ech0119ExportService:
             _sub_ns(tax_muni2, NS_0007, "municipalityName", municipality_name)
             _sub_ns(tax_muni2, NS_0007, "cantonAbbreviation", canton_code)
 
+        for child in pd.get("children") or []:
+            if not isinstance(child, dict):
+                continue
+            given_name = str(child.get("first_name") or "").strip()
+            family_name = str(child.get("last_name") or "").strip()
+            if not (given_name or family_name):
+                parts = str(child.get("name") or "").strip().rsplit(maxsplit=1)
+                if len(parts) == 2:
+                    given_name, family_name = parts
+                elif parts:
+                    given_name = parts[0]
+            year = str(child.get("birth_year") or "")
+            birth_date = str(child.get("date_of_birth") or "").strip()
+            if not (given_name or family_name or year or birth_date):
+                continue
+            identity = _sub(_sub(main_form, "childData"), "personIdentification")
+            if family_name:
+                _sub_ns(identity, NS_0044, "officialName", family_name)
+            if given_name:
+                _sub_ns(identity, NS_0044, "firstName", given_name)
+            if birth_date:
+                _sub_ns(_sub_ns(identity, NS_0044, "dateOfBirth"), NS_0044, "yearMonthDay", birth_date)
+            elif year.isdigit() and 1900 <= int(year) <= tax_year:
+                _sub_ns(_sub_ns(identity, NS_0044, "dateOfBirth"), NS_0044, "year", year)
+
         # ── REVENUE (Page 2) ──────────────────────────────────────────────────
         revenue = _sub(main_form, "revenue")
         emp_rev = _sub(revenue, "employedMainRevenue")
@@ -766,14 +794,14 @@ class Ech0119ExportService:
             for item in d_list:
                 if isinstance(item, dict):
                     c = str(item.get("code") or "")
-                    if any(cd == c or cd in c for cd in codes):
+                    if c in codes:
                         return _num(item.get("amount", 0))
             return None
 
         # Validate both sides before emitting anything. An absent entry is distinct
         # from an explicit zero, even when the other side also happens to be zero.
         for name, codes, input_keys in (
-            ("commuting", ("commute_total", "commute_car", "commute_bike", "commute"), ("commuting", "commuting_deduction", "travel_expenses")),
+            ("commuting", ("commute_total", "commute_car", "commute_bike", "commute_foot", "commute_car_oev_fallback", "commute"), ("commuting", "commuting_deduction", "travel_expenses")),
             ("meals", ("meal_deduction_canteen", "meal_deduction_full", "meal_deduction_shift", "meals"), ("meals", "meal_deduction", "meal_expenses")),
             ("professional expenses", ("work_expenses_flat", "professional_expenses"), ("professional_expenses", "other_job_costs")),
             ("pillar 3a", ("pillar3a",), ("pillar3a", "pillar3a_p1", "pillar3a_contributions", "p3a")),
@@ -788,11 +816,11 @@ class Ech0119ExportService:
                 raise ValueError(f"Calculation snapshot is missing {name} deductions for both tax levels. Please recalculate before export.")
 
         # 1. Commute
-        commute_cost_c = _find_ded(canton_ded_list, "commute_total", "commute_car", "commute_bike", "commute")
+        commute_cost_c = _find_ded(canton_ded_list, "commute_total", "commute_car", "commute_bike", "commute_foot", "commute_car_oev_fallback", "commute")
         if commute_cost_c is None:
             commute_cost_c = 0
 
-        commute_cost_f = _find_ded(federal_ded_list, "commute_total", "commute_car", "commute_bike", "commute")
+        commute_cost_f = _find_ded(federal_ded_list, "commute_total", "commute_car", "commute_bike", "commute_foot", "commute_car_oev_fallback", "commute")
         if commute_cost_f is None:
             if commute_cost_c > 0:
                 raise ValueError(
@@ -836,6 +864,17 @@ class Ech0119ExportService:
             job_exp_p1 = _sub(deduction, "jobExpensesPartner1")
             _pair(job_exp_p1, job_expenses_c, job_expenses_f)
 
+        if is_married:
+            spouse_job_codes = (
+                "commute_total_spouse", "commute_car_spouse", "commute_bike_spouse", "commute_foot_spouse",
+                "commute_car_oev_fallback_spouse", "meal_deduction_canteen_spouse", "meal_deduction_full_spouse",
+                "meal_deduction_shift_spouse", "work_expenses_flat_spouse",
+            )
+            spouse_job_c = sum(_find_ded(canton_ded_list, code) or 0 for code in spouse_job_codes)
+            spouse_job_f = sum(_find_ded(federal_ded_list, code) or 0 for code in spouse_job_codes)
+            if spouse_job_c or spouse_job_f:
+                _pair(_sub(deduction, "jobExpensesPartner2"), spouse_job_c, spouse_job_f)
+
         # Pillar 3a partner 1
         p3a_p1_c = _find_ded(canton_ded_list, "pillar3a")
         if p3a_p1_c is None:
@@ -852,6 +891,14 @@ class Ech0119ExportService:
         if p3a_p1_c > 0 or p3a_p1_f > 0:
             p3a_el = _sub(deduction, "provision3aPartner1Deduction")
             _pair(p3a_el, p3a_p1_c, p3a_p1_f)
+
+        if is_married:
+            spouse_p3a_c = _find_ded(canton_ded_list, "pillar3a_spouse")
+            spouse_p3a_f = _find_ded(federal_ded_list, "pillar3a_spouse")
+            if (spouse_p3a_c is None) != (spouse_p3a_f is None):
+                raise ValueError("Calculation snapshot is missing a Pillar 3a deduction for partner 2. Please recalculate before export.")
+            if spouse_p3a_c or spouse_p3a_f:
+                _pair(_sub(deduction, "provision3aPartner2Deduction"), spouse_p3a_c, spouse_p3a_f)
 
         # Insurance premiums & bank interest
         ins_c = _find_ded(canton_ded_list, "health_insurance", "insurance")

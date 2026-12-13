@@ -155,16 +155,11 @@ def test_ech0119_married_couple_validates_against_official_xsd():
             "job": "Ingenieur",
             "employer": "Tech AG",
             "place_of_work": "Bern",
-            "partner2": {
-                "first_name": "Anna",
-                "last_name": "Gerber",
-                "date_of_birth": "1982-07-25",
-                "ahv_number": "7561111222239",
-                "job": "Lehrerin",
-                "employer": "Kanton Bern",
-                "place_of_work": "Bern",
-                "salary": 65000,
-            },
+            "spouse_first_name": "Anna",
+            "spouse_last_name": "Gerber",
+            "spouse_date_of_birth": "1982-07-25",
+            "spouse_ahv_number": "7561111222239",
+            "children": [{"name": "Lina Gerber", "birth_year": 2018}],
         },
         income_data={
             "gross_salary": 110000,
@@ -193,6 +188,8 @@ def test_ech0119_married_couple_validates_against_official_xsd():
                 {"code": "commute_total", "amount": 1800},
                 {"code": "meal_deduction_full", "amount": 3200},
                 {"code": "work_expenses_flat", "amount": 3300},
+                {"code": "pillar3a_spouse", "amount": 3000},
+                {"code": "commute_total_spouse", "amount": 1000},
                 {"code": "pillar3a", "amount": 7258},
                 {"code": "health_insurance", "amount": 4900},
             ],
@@ -200,6 +197,8 @@ def test_ech0119_married_couple_validates_against_official_xsd():
                 {"code": "commute_total", "amount": 1800},
                 {"code": "meal_deduction_full", "amount": 3200},
                 {"code": "work_expenses_flat", "amount": 3300},
+                {"code": "pillar3a_spouse", "amount": 3000},
+                {"code": "commute_total_spouse", "amount": 1000},
                 {"code": "pillar3a", "amount": 7258},
                 {"code": "health_insurance", "amount": 3700},
             ],
@@ -208,7 +207,13 @@ def test_ech0119_married_couple_validates_against_official_xsd():
 
     xml_content = generate_ech_xml(tr, prof, calc)
     assert "<personDataPartner2>" in xml_content
+    assert "<eCH-0044f:year>2018</eCH-0044f:year>" in xml_content
     assert "<partner2Amount>65000</partner2Amount>" in xml_content
+    ns = {"e": "http://www.ech.ch/xmlns/eCH-0119/4"}
+    root = ET.fromstring(xml_content)
+    assert root.findtext(".//e:provision3aPartner1Deduction/e:cantonalTax", namespaces=ns) == "7258"
+    assert root.findtext(".//e:provision3aPartner2Deduction/e:federalTax", namespaces=ns) == "3000"
+    assert root.findtext(".//e:jobExpensesPartner2/e:federalTax", namespaces=ns) == "1000"
 
     is_valid, errors = validate_ech_xml(xml_content)
     assert is_valid, f"Married return eCH-0119 XSD validation failed: {errors}"

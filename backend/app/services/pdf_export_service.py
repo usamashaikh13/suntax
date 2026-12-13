@@ -76,6 +76,12 @@ def get_filing_guide(tax_return, profile, calculation):
             if field["number"] == "101" and _mapping(getattr(profile, "deductions_data", None)).get("spouse_works") == "no":
                 continue
             values = {"amount": whole_franc(_pick(income, *keys))}
+        elif field["source"] == "deduction_sum":
+            values = {}
+            for level, data in deduction_levels.items():
+                amounts = [_number(data[key]) for key in keys if key in data]
+                present = [amount for amount in amounts if amount is not None]
+                values[level] = whole_franc(sum(present)) if present else None
         else:
             values = {level: whole_franc(_pick(data, *keys)) for level, data in deduction_levels.items()}
         if any(value is not None for value in values.values()):

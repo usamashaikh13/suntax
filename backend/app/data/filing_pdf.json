@@ -11,7 +11,11 @@
         {"page": 2, "number": "100", "de": "Nettolohn Person 1", "en": "Net salary, person 1", "source": "income", "keys": ["net_salary", "net_employment_income"]},
         {"page": 2, "number": "101", "de": "Nettolohn Person 2", "en": "Net salary, person 2", "source": "income", "keys": ["employment_income_spouse", "spouse_employment_income", "salary_p2"]},
         {"page": 2, "number": "150", "de": "Ertrag aus Wertschriften und Guthaben", "en": "Income from securities and balances", "source": "income", "keys": ["securities_income", "interest_dividends"]},
+        {"page": 3, "number": "220", "de": "Berufsauslagen Person 1", "en": "Work expenses, person 1", "source": "deduction_sum", "keys": ["commute_total", "commute_bike", "commute_foot", "commute_car_oev_fallback", "commute_car", "meal_deduction_shift", "meal_deduction_canteen", "meal_deduction_full", "work_expenses_flat"]},
+        {"page": 3, "number": "240", "de": "Berufsauslagen Person 2", "en": "Work expenses, person 2", "source": "deduction_sum", "keys": ["commute_total_spouse", "commute_bike_spouse", "commute_foot_spouse", "commute_car_oev_fallback_spouse", "commute_car_spouse", "meal_deduction_shift_spouse", "meal_deduction_canteen_spouse", "meal_deduction_full_spouse", "work_expenses_flat_spouse"]},
         {"page": 3, "number": "250", "de": "Schuldzinsen", "en": "Debt interest", "source": "deduction", "keys": ["interest_expenses"]},
+        {"page": 3, "number": "260", "de": "Säule 3a Person 1", "en": "Pillar 3a, person 1", "source": "deduction", "keys": ["pillar3a"]},
+        {"page": 3, "number": "261", "de": "Säule 3a Person 2", "en": "Pillar 3a, person 2", "source": "deduction", "keys": ["pillar3a_spouse"]},
         {"page": 3, "number": "270", "de": "Versicherungsprämien und Sparzinsen", "en": "Insurance premiums and savings interest", "source": "deduction", "keys": ["health_insurance"]},
         {"page": 3, "number": "290", "de": "Zweiverdienerabzug", "en": "Two-earner deduction", "source": "deduction", "keys": ["two_earner"]},
         {"page": 3, "number": "376", "de": "Drittbetreuungskosten", "en": "Third-party childcare expenses", "source": "deduction", "keys": ["childcare"]}
