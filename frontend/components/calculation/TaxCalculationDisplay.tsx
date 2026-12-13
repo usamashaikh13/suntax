@@ -150,10 +150,16 @@ export function TaxCalculationDisplay({
   const incData = profile?.income_data || {}
   const dedData = profile?.deductions_data || {}
 
-  const grossSalary = Number(incData.net_salary || incData.net_employment_income || incData.employment_income || incData.gross_salary || 0)
+  const grossSalary = Number(incData.net_salary ?? incData.net_employment_income ??
+    (incData.employment_records?.length ? 0 : incData.total_employment_income || incData.gross_salary || incData.employment_income || 0))
+  const civilStatus = String(pData.marital_status || pData.civil_status || '').toLowerCase()
+  const isMarried = ['married', 'registered_partnership', 'partnership', 'verheiratet', 'eingetragene partnerschaft'].includes(civilStatus)
+  const spouseSalary = isMarried && dedData.spouse_works !== 'no'
+    ? Number(incData.employment_income_spouse ?? incData.spouse_employment_income ?? incData.salary_p2 ?? 0)
+    : 0
   const sideIncome = Number(incData.self_employment_income || incData.side_job_income || 0)
   const secIncome = Number(incData.dividends || 0) + Number(incData.bank_interest || 0)
-  const totalIncome = grossSalary + sideIncome + secIncome
+  const totalIncome = Number(r.gross_income ?? (grossSalary + spouseSalary + sideIncome + secIncome))
 
   const p3a = Number(dedData.pillar3a_contributions || 0)
   const commute = Number(dedData.travel_expenses || dedData.commute_costs || 0)
@@ -165,10 +171,10 @@ export function TaxCalculationDisplay({
   const federalDeductionsTotal = Number(r.federal_deductions_total ?? cantonDeductionsTotal)
   const cantonDeductionRows = Array.isArray(r.canton_deductions_list) ? r.canton_deductions_list : []
   const federalDeductionRows = Array.isArray(r.federal_deductions_list) ? r.federal_deductions_list : []
+  const cantonDeductionsByCode = new Map(cantonDeductionRows.map((item: any) => [item.code, item]))
   const federalDeductionsByCode = new Map(federalDeductionRows.map((item: any) => [item.code, item]))
-  const deductionRows = cantonDeductionRows.length
-    ? cantonDeductionRows.map((cantonItem: any) => ({ canton: cantonItem, federal: federalDeductionsByCode.get(cantonItem.code) }))
-    : []
+  const deductionRows = [...new Set([...cantonDeductionsByCode.keys(), ...federalDeductionsByCode.keys()])]
+    .map(code => ({ code, canton: cantonDeductionsByCode.get(code), federal: federalDeductionsByCode.get(code) }))
 
   const savingsAnalysis = r.savings_analysis || calculation.savings_analysis || null
   const savingsTotalChf = savingsAnalysis ? Math.round(Number(savingsAnalysis.total_savings_chf || 0)) : null
@@ -177,7 +183,7 @@ export function TaxCalculationDisplay({
 
   return (
     <div className="space-y-6">
-      {/* ── Top Overview Banner: Total Estimated Tax (Art. 110 DBG) ── */}
+      {/* ── Top Overview Banner: Total Estimated Tax ── */}
       <div className="bg-[#1E7B52] text-white rounded-2xl p-6 shadow-md flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
@@ -193,8 +199,8 @@ export function TaxCalculationDisplay({
           </div>
           <p className="text-xs opacity-80 max-w-xl">
             {isGerman
-              ? 'Gemäss Art. 110 DBG (Selbstdeklaration) stellt diese Berechnung eine Annäherung dar. Die definitive Steuerveranlagung erfolgt durch das kantonale Steueramt.'
-              : 'According to Art. 110 DBG (self-declaration), this calculation is a close estimate. Final assessment is made exclusively by the cantonal tax administration.'}
+              ? 'Diese Berechnung ist eine unverbindliche Schätzung. Die definitive Steuerveranlagung erfolgt durch das kantonale Steueramt.'
+              : 'This calculation is a non-binding estimate. Final assessment is made exclusively by the cantonal tax administration.'}
           </p>
         </div>
 
@@ -384,6 +390,14 @@ export function TaxCalculationDisplay({
                   <td className="py-2 px-4 text-right font-mono font-semibold">CHF {grossSalary.toLocaleString('de-CH')}</td>
                   <td className="py-2 px-4 text-right font-mono font-semibold">CHF {grossSalary.toLocaleString('de-CH')}</td>
                 </tr>
+                {spouseSalary > 0 && (
+                  <tr>
+                    <td className="py-2 px-4 font-medium text-slate-900">{isGerman ? 'Nettolohn Person 2' : 'Partner 2 net salary'}</td>
+                    <td className="py-2 px-3 text-slate-500">{isGerman ? 'Steuerprofil' : 'Tax profile'}</td>
+                    <td className="py-2 px-4 text-right font-mono">CHF {spouseSalary.toLocaleString('de-CH')}</td>
+                    <td className="py-2 px-4 text-right font-mono">CHF {spouseSalary.toLocaleString('de-CH')}</td>
+                  </tr>
+                )}
                 {sideIncome > 0 && (
                   <tr>
                     <td className="py-2 px-4 font-medium text-slate-900">
@@ -421,11 +435,13 @@ export function TaxCalculationDisplay({
                     {isGerman ? '2. Abzüge' : '2. Deductions'}
                   </td>
                 </tr>
-                {deductionRows.map(({ canton, federal }: any) => (
-                  <tr key={canton.code}>
-                    <td className="py-2 px-4 font-medium text-slate-900">{canton.label}</td>
-                    <td className="py-2 px-3 text-slate-500 text-[11px]">{canton.explanation || canton.source_ref || '–'}</td>
-                    <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {Number(canton.amount || 0).toLocaleString('de-CH')}</td>
+                {deductionRows.map(({ code, canton, federal }: any) => (
+                  <tr key={code}>
+                    <td className="py-2 px-4 font-medium text-slate-900">
+                      {!isGerman && code === 'married_deduction' ? 'Married-couple deduction' : (canton ?? federal).label}
+                    </td>
+                    <td className="py-2 px-3 text-slate-500 text-[11px]">{(canton ?? federal).explanation || (canton ?? federal).source_ref || '–'}</td>
+                    <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {Number(canton?.amount || 0).toLocaleString('de-CH')}</td>
                     <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {Number(federal?.amount || 0).toLocaleString('de-CH')}</td>
                   </tr>
                 ))}

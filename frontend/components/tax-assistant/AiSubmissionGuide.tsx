@@ -138,7 +138,7 @@ export function AiSubmissionGuide({ taxReturnId, onSelectTab, onOpenChatWithProm
                   </Badge>
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500">
-                  Schritt-für-Schritt-Prüfung zur korrekten Selbstdeklaration gemäss Art. 110 DBG
+                  Schritt-für-Schritt-Prüfung deiner Steuererklärung
                 </CardDescription>
               </div>
             </div>

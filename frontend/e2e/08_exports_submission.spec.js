@@ -127,11 +127,8 @@ test.describe('Scenario 08: PDF and Data Exports', () => {
     await page.goto(`${FRONTEND_URL}/tax-returns/${taxReturn.id}?step=submit`);
     await page.waitForLoadState('networkidle');
 
-    // Verify paper filing guide
-    await expect(page.locator('text=Einreichung per Postversand')).toBeVisible();
-    await expect(page.locator('text=1. PDF herunterladen')).toBeVisible();
-    await expect(page.locator('text=2. Unterschreiben')).toBeVisible();
-    await expect(page.locator('text=3. Per Post absenden')).toBeVisible();
+    await expect(page.getByText('PDF nach der Zahlung', { exact: true })).toBeVisible();
+    await expect(page.getByText('Du erhältst eine Ausfüllhilfe als PDF.', { exact: false })).toBeVisible();
 
     // Verify PDF download button
     const pdfBtn = page.locator('button:has-text("Dossier als PDF herunterladen")');
@@ -188,7 +185,7 @@ test.describe('Scenario 08: PDF and Data Exports', () => {
 
     // State the actual staging boundary; do not suggest a successful transfer.
     await expect(
-      page.locator('text=Eine direkte elektronische Übermittlung an das Zürcher Steueramt ist in dieser Staging-Umgebung nicht verfügbar')
+      page.getByText('Reiche die Ausfüllhilfe nicht beim Steueramt ein.', { exact: false })
     ).toBeVisible();
 
     await captureEvidence(page, 'sc08_02_cantonal_submission_blocked', 'No simulated direct filing controls');

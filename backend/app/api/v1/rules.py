@@ -19,6 +19,7 @@ from app.models.user import User
 from app.services.deduction_rules_service import deduction_rules_service
 from app.services.question_info_service import question_info_service
 from app.services.rules_data_service import rules_data_service
+from app.services.tax_engine_service import TaxRuleLoader, TaxRuleNotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -97,9 +98,22 @@ async def list_deduction_rules(
             "status": rule.status,
         }
 
+    commute = None
+    try:
+        rules = TaxRuleLoader().load_from_files(canton, "default", tax_year)
+        limits = rules.cantonal_deductions
+        commute = {
+            "car_rate": limits.commuting_car_rate,
+            "max": limits.commuting_max_chf,
+            "bike": limits.commuting_bike_chf,
+        }
+    except (FileNotFoundError, TaxRuleNotFoundError):
+        pass
+
     return {
         "canton": canton.upper(),
         "tax_year": tax_year,
+        "commute": commute,
         "donations_min": rules_data_service.get_federal_rules(tax_year).get("donations_min"),
         "canton_rules": {k: _serialize(v) for k, v in canton_rules.items()},
         "federal_rules": {k: _serialize(v) for k, v in federal_rules.items()},

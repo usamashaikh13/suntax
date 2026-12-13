@@ -247,6 +247,74 @@ async def test_profile_save_and_calculation_refresh_inside_write_transaction(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("year", "zh_cap"), [(2025, 6100), (2026, 6200)])
+async def test_zurich_family_profile_and_deductions(auth_client, test_user, year, zh_cap):
+    created = await auth_client.post("/api/v1/tax-returns", json={
+        "canton_code": "ZH", "municipality_code": "261", "municipality_name": "Zürich", "tax_year": year,
+    })
+    assert created.status_code == 201, created.text
+    url = f"/api/v1/tax-returns/{created.json()['id']}"
+    profile = {
+        "personal_data": {
+            "civil_status": "verheiratet",
+            "spouse_first_name": "Ada",
+            "spouse_last_name": "Muster",
+            "spouse_ahv_number": "756.9217.0769.85",
+            "spouse_date_of_birth": "1990-02-19",
+            "children": [{"name": "Lina Muster", "birth_year": 2018}],
+        },
+        "income_data": {"net_salary": 80000, "employment_income_spouse": 12000},
+        "deductions_data": {
+            "spouse_works": "yes",
+            "commute_mode": "foot",
+            "pillar3a_spouse": 3000,
+            "spouse_work": {
+                "commute_mode": "pt", "ticket_cost": 1000,
+                "working_days": 120, "home_office_days": 10, "holidays": 10,
+                "meal_type": "out",
+            },
+        },
+    }
+    saved = await auth_client.patch(f"{url}/profile", json=profile)
+    assert saved.status_code == 200, saved.text
+    personal = (await auth_client.get(f"{url}/profile")).json()["personal_data"]
+    assert personal["children"][0]["birth_year"] == 2018
+    assert personal["children"][0]["name"] == "Lina Muster"
+    for key in ("spouse_first_name", "spouse_last_name", "spouse_ahv_number", "spouse_date_of_birth"):
+        assert personal[key] == profile["personal_data"][key]
+
+    async def calculate():
+        result = await auth_client.post(f"{url}/calculate")
+        assert result.status_code == 200, result.text
+        return result.json()["results"]
+
+    result = await calculate()
+    assert float(result["gross_income"]) == 92000
+    for authority in ("canton", "federal"):
+        rows = {row["code"]: float(row["amount"]) for row in result[f"{authority}_deductions_list"]}
+        assert rows["commute_total_spouse"] == 1000
+        assert rows["meal_deduction_full_spouse"] == 1500
+        assert rows["work_expenses_flat_spouse"] == 2000
+        assert rows["pillar3a_spouse"] == 3000
+        assert rows["two_earner"] == 4500
+        assert ("married_deduction" in rows) == (authority == "federal")
+        if authority == "federal":
+            assert rows["married_deduction"] == 2800
+
+    saved = await auth_client.patch(f"{url}/profile", json={"income_data": {"employment_income_spouse": 50000}})
+    assert saved.status_code == 200
+    result = await calculate()
+    cantonal = {row["code"]: float(row["amount"]) for row in result["canton_deductions_list"]}
+    assert cantonal["two_earner"] == zh_cap
+
+    saved = await auth_client.patch(f"{url}/profile", json={"deductions_data": {"spouse_works": "no"}})
+    assert saved.status_code == 200
+    result = await calculate()
+    assert float(result["gross_income"]) == 80000
+    assert not any(row["code"].endswith("_spouse") or row["code"] == "two_earner" for row in result["canton_deductions_list"])
+
+
+@pytest.mark.asyncio
 async def test_m3_01_stale_calculation_invalidation_and_confirm_block(
     auth_client: AsyncClient,
     db_session: AsyncSession,

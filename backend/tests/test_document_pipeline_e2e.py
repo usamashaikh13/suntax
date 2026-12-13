@@ -544,12 +544,12 @@ async def test_approval_rejection_filtering_during_profile_merge(
         document_type="salary_certificate",
         processing_status="needs_review",
         extracted_data={
-            "gross_salary": 120000.0,
-            "net_salary": 105000.0,
+            "gross_salary": 66897.0,
+            "net_salary": 62055.0,
             "pension_bvg": 7500.0,
             "_reviews": {
-                "gross_salary": {"value": 120000.0, "status": "approved"},
-                "net_salary": {"value": 105000.0, "status": "rejected"},
+                "gross_salary": {"value": 66897.0, "status": "needs_review"},
+                "net_salary": {"value": 62055.0, "status": "needs_review"},
                 "pension_bvg": {"value": 7500.0, "status": "needs_review"},
             },
         },
@@ -557,7 +557,15 @@ async def test_approval_rejection_filtering_during_profile_merge(
     db_session.add(doc)
     await db_session.commit()
 
-    # 3. Apply document
+    endpoint = f"/api/v1/documents/{doc_id}"
+    resp = await auth_client.post(f"{endpoint}/apply")
+    assert resp.status_code == 200
+    assert resp.json()["applied_fields"] == []
+    await db_session.refresh(doc)
+    assert doc.processing_status == "needs_review"
+
+    resp = await auth_client.put(f"{endpoint}/review", json={"field_statuses": {"gross_salary": "approved"}})
+    assert resp.status_code == 200
     resp = await auth_client.post(f"/api/v1/documents/{doc_id}/apply")
     assert resp.status_code == 200
     applied_fields = resp.json()["applied_fields"]
@@ -567,9 +575,23 @@ async def test_approval_rejection_filtering_during_profile_merge(
 
     # 4. Verify profile in DB
     await db_session.refresh(profile)
-    assert profile.income_data.get("employment_income") == 120000.0
+    assert profile.income_data.get("employment_income") == 66897.0
     assert "net_salary" not in profile.income_data
     assert "pillar2_contributions" not in (profile.deductions_data or {})
+    calculated = await auth_client.get(f"/api/v1/tax-returns/{tr_id}/calculation")
+    assert calculated.status_code == 200
+    assert calculated.json()["gross_income"] == 0
+
+    resp = await auth_client.put(f"{endpoint}/review", json={"field_statuses": {"net_salary": "approved"}})
+    assert resp.status_code == 200
+    resp = await auth_client.post(f"{endpoint}/apply")
+    assert resp.status_code == 200
+    assert "net_salary" in resp.json()["applied_fields"]
+    await db_session.refresh(profile)
+    assert profile.income_data["net_salary"] == 62055.0
+    calculated = await auth_client.get(f"/api/v1/tax-returns/{tr_id}/calculation")
+    assert calculated.status_code == 200
+    assert calculated.json()["gross_income"] == 62055.0
 
     # 5. Verify doc is marked completed
     await db_session.refresh(doc)
@@ -1351,3 +1373,32 @@ async def test_ai_generated_questions_with_gemini_and_fallback():
         assert ded["childcare_expenses"] == 8000.0
 
 
+
+
+@pytest.mark.asyncio
+async def test_real_heic_upload_reaches_ocr_review(auth_client):
+    from pillow_heif import from_pillow
+
+    salary_image = Image.new("RGB", (1240, 900), "white")
+    ImageDraw.Draw(salary_image).text(
+        (60, 80),
+        "Lohnausweis 2025\n8. Bruttolohn: CHF 66897.00\n11. Nettolohn: CHF 62055.00",
+        fill="black",
+        font=_get_font(38),
+    )
+    encoded_image = io.BytesIO()
+    from_pillow(salary_image).save(encoded_image, quality=95)
+
+    upload = await auth_client.post(
+        "/api/v1/documents/upload",
+        files={"files": ("salary.heic", encoded_image.getvalue(), "image/heic")},
+    )
+    assert upload.status_code == 202, upload.text
+
+    document_id = upload.json()[0]["id"]
+    document = await auth_client.get(f"/api/v1/documents/{document_id}")
+    assert document.status_code == 200, document.text
+    result = document.json()
+    assert result["processing_status"] == "needs_review", result
+    assert result["document_type"] == "salary_certificate"
+    assert result["extracted_data"]["net_salary"] == 62055.0

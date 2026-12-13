@@ -130,6 +130,11 @@ test.describe('Scenario 13: Addendum 1 Complete Feature Verification', () => {
     await page.locator('input[placeholder="Beitrag in CHF"]').fill('7258');
     await page.getByTestId('health-insurance-input').fill('4200');
 
+    await page.getByLabel('Hast du das ganze Jahr gearbeitet?').selectOption('true');
+    await page.getByLabel('Hast du das ganze Jahr im Kanton Zürich gewohnt?').selectOption('true');
+
+    await page.getByRole('button', { name: "Zu Hause kein Abzug" }).click();
+
     // Missing hint must vanish and Next becomes enabled
     await expect(page.getByTestId('questions-missing-hint')).toHaveCount(0);
     await expect(qNextBtn).toBeEnabled();

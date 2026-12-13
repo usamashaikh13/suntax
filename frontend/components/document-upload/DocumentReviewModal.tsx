@@ -288,6 +288,13 @@ export function DocumentReviewModal({
 
   const saveReviews = async (andApply: boolean = false) => {
     if (!doc) return;
+    if (andApply && !fields.some(field => field.status === 'approved' || field.status === 'edited')) {
+      toast({
+        title: isGerman ? 'Bitte bestätige zuerst die Felder.' : 'Please confirm the fields first.',
+        variant: 'destructive',
+      });
+      return;
+    }
     setIsSaving(true);
 
     try {
@@ -303,13 +310,18 @@ export function DocumentReviewModal({
         document_type: selectedCategory,
         fields: fieldsPayload,
         field_statuses: statusesPayload,
-        apply_to_profile: andApply,
+        apply_to_profile: false,
       });
 
       if (andApply) {
-        try {
-          await api.documents.apply(doc.id);
-        } catch {}
+        const result = await api.documents.apply(doc.id);
+        if (!result.applied_fields.length) {
+          toast({
+            title: isGerman ? 'Keine übertragbaren Felder bestätigt.' : 'No confirmed fields could be transferred.',
+            variant: 'destructive',
+          });
+          return;
+        }
       }
 
       toast({
@@ -326,7 +338,9 @@ export function DocumentReviewModal({
     } catch (err: any) {
       toast({
         title: isGerman ? 'Speichern fehlgeschlagen' : 'Save failed',
-        description: isGerman ? 'Konnte Felder nicht aktualisieren.' : formatApiError(err, 'Could not update document fields.'),
+        description: isGerman
+          ? (andApply ? 'Die Felder konnten nicht ins Steuerprofil übernommen werden.' : 'Konnte Felder nicht aktualisieren.')
+          : formatApiError(err, andApply ? 'Could not transfer fields to the tax profile.' : 'Could not update document fields.'),
         variant: 'destructive',
       });
     } finally {

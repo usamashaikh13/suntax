@@ -32,7 +32,7 @@ from app.services.tax_engine_service import (
 )
 from app.services.rules_data_service import rules_data_service
 from app.models.document import Document
-from app.services.pdf_export_service import generate_tax_return_pdf
+from app.services.pdf_export_service import generate_tax_return_pdf, get_filing_guide
 from app.services.xml_export_service import generate_ech_xml, validate_ech_xml
 import pyotp
 
@@ -348,6 +348,25 @@ async def get_calculation_breakdown(
 # ── PDF Export ────────────────────────────────────────────────────────────────
 
 
+@router.get("/tax-returns/{tax_return_id}/filing-guide", tags=["Tax Engine"])
+async def filing_guide(
+    tax_return_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    tax_return = await _get_tax_return(tax_return_id, db, current_user)
+    profile = await db.scalar(select(TaxProfile).where(TaxProfile.tax_return_id == str(tax_return.id)))
+    calculation = await db.scalar(
+        select(TaxCalculation).where(TaxCalculation.tax_return_id == str(tax_return.id))
+        .order_by(TaxCalculation.calculated_at.desc()).limit(1)
+    )
+    guide = get_filing_guide(tax_return, profile, calculation)
+    # The unpaid review may describe the PDF. Copyable export values require payment.
+    if tax_return.payment_status != "paid":
+        guide["rows"] = []
+    return guide
+
+
 @router.get(
     "/tax-returns/{tax_return_id}/export/pdf",
     tags=["Tax Engine"],
@@ -393,7 +412,8 @@ async def export_pdf(
 
     _require_supported_residence(tr, profile)
     tr.user = current_user
-    pdf_bytes = generate_tax_return_pdf(tr, profile, calc, lang=lang)
+    documents = (await db.scalars(select(Document).where(Document.tax_return_id == str(tr.id)))).all()
+    pdf_bytes = generate_tax_return_pdf(tr, profile, calc, lang=lang, documents=documents)
 
     brand_slug = settings.get_brand_config()["brand_name"].replace(" ", "")
     filename = f"{brand_slug}_{tr.canton_code}_{tr.tax_year}_{tr.municipality_code or 'all'}.pdf"
@@ -516,7 +536,7 @@ async def export_dossier(
     documents = docs_result.scalars().all()
     tr.user = current_user
 
-    pdf_bytes = generate_tax_return_pdf(tr, profile, calc, lang=lang)
+    pdf_bytes = generate_tax_return_pdf(tr, profile, calc, lang=lang, documents=documents)
     try:
         xml_str = generate_ech_xml(tr, profile, calc, attachments=documents)
     except ValueError as exc:
@@ -575,7 +595,7 @@ async def get_preflight_report(
     documents = docs_result.scalars().all()
     tr.user = current_user
 
-    pdf_bytes = generate_tax_return_pdf(tr, profile, calc, lang=lang)
+    pdf_bytes = generate_tax_return_pdf(tr, profile, calc, lang=lang, documents=documents)
     try:
         xml_str = generate_ech_xml(tr, profile, calc, attachments=documents)
     except ValueError as exc:
@@ -750,7 +770,7 @@ async def reopen_tax_return(
 ):
     """
     Reopen a previously confirmed tax return back to draft status.
-    In compliance with Art. 110 DBG (Swiss Self-Declaration), confirmed filings
+    Confirmed filings
     are strictly locked and can ONLY be unlocked by an authorized Administrator.
     """
     # Look up tax return

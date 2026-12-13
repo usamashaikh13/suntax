@@ -102,7 +102,7 @@ test.describe('Scenario 06: Spouse Confirmation (Art. 113 DBG)', () => {
     await guestPage.waitForLoadState('networkidle');
 
     // Verify header branding and Art. 113 DBG subtitle
-    await expect(guestPage.locator('text=Offizielle Partner-Bestätigung (Art. 113 DBG)')).toBeVisible();
+    await expect(guestPage.locator('text=Partner-Bestätigung (Art. 113 DBG)')).toBeVisible();
 
     // Verify dossier summary
     await expect(guestPage.locator('text=Gemeinsame Steuererklärung überprüfen')).toBeVisible();
@@ -120,7 +120,7 @@ test.describe('Scenario 06: Spouse Confirmation (Art. 113 DBG)', () => {
     await captureEvidence(guestPage, 'sc06_02_partner2_review_form', 'Partner 2 reviewing dossier before confirmation');
 
     // Submit confirmation
-    await guestPage.locator('button[type="submit"]:has-text("Rechtsgültig bestätigen")').click();
+    await guestPage.locator('button[type="submit"]:has-text("Jetzt rechtsgültig bestätigen")').click();
 
     // Verify success confirmation view
     await expect(guestPage.locator('text=Bestätigung erfolgreich erfasst')).toBeVisible();

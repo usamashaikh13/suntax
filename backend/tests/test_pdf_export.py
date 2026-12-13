@@ -36,7 +36,7 @@ def test_missing_data_never_becomes_deductions_or_account():
         en_text = '\n'.join(page.get_text() for page in pdf)
     assert 'Not provided' in en_text
     assert 'TAX RETURN SUMMARY (DRAFT)' in en_text
-    assert '07 Filing Information: Self-Declaration (Art. 110 DBG)' in en_text
+    assert '07 Filing Information' in en_text
     assert 'Nicht angegeben' not in en_text
 
 

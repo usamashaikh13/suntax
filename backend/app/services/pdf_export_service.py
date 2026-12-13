@@ -4,11 +4,13 @@ from __future__ import annotations
 import io
 import json
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from html import escape
+from pathlib import Path
 from typing import Any
 
 from app.core.config import settings
+from app.services.rules_data_service import rules_data_service
 
 
 def _mapping(value):
@@ -46,6 +48,41 @@ def _pick(data, *keys):
     return next((data[k] for k in keys if _raw(data.get(k)) is not None), None)
 
 
+_FILING_CONFIG = json.loads(
+    (Path(__file__).resolve().parents[1] / "data" / "filing_pdf.json").read_text(encoding="utf-8")
+)
+
+
+def get_filing_guide(tax_return, profile, calculation):
+    """Return the same year-specific transfer values for the web view and PDF."""
+    config = _FILING_CONFIG["cantons"].get(tax_return.canton_code, {})
+    source = config.get("forms", {}).get(str(tax_return.tax_year))
+    details = _mapping(getattr(calculation, "calculation_details", None))
+    income = _mapping(getattr(profile, "income_data", None))
+
+    def whole_franc(value):
+        number = _number(value)
+        return None if number is None else int(number.to_integral_value(rounding=ROUND_HALF_UP))
+
+    deduction_levels = {
+        level: {item["code"]: item.get("amount") for item in details.get(f"{level}_deductions_list") or []
+                if isinstance(item, dict) and item.get("code")}
+        for level in ("canton", "federal")
+    }
+    rows = []
+    for field in config.get("fields", []) if source else []:
+        keys = field["keys"]
+        if field["source"] == "income":
+            if field["number"] == "101" and _mapping(getattr(profile, "deductions_data", None)).get("spouse_works") == "no":
+                continue
+            values = {"amount": whole_franc(_pick(income, *keys))}
+        else:
+            values = {level: whole_franc(_pick(data, *keys)) for level, data in deduction_levels.items()}
+        if any(value is not None for value in values.values()):
+            rows.append({key: field[key] for key in ("page", "number", "de", "en")} | values)
+    return {"mode": config.get("mode", _FILING_CONFIG["default_mode"]), "source": source, "rows": rows}
+
+
 _ASSET_LABELS = {
     'de': {
         'real_estate': 'Liegenschaft',
@@ -70,20 +107,12 @@ _ASSET_LABELS = {
 }
 
 
-def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lang: str = "de") -> bytes:
-    """
-    Render a high-contrast black-on-white postal declaration dossier in German ('de', default)
-    or English ('en') conforming to Zurich postal filing requirements (Barcode-Blatt, AHV + Name on
-    every page, date & signature fields).
-    """
-    import re
+def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lang: str = "de", documents=None) -> bytes:
+    """Render the bilingual draft summary used to prepare a tax return."""
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak
-    from reportlab.graphics.barcode import createBarcodeDrawing
-    from reportlab.graphics.barcode.qr import QrCodeWidget
-    from reportlab.graphics.shapes import Drawing
 
     locale = "en" if str(lang or "de").strip().lower().startswith("en") else "de"
     is_de = locale == "de"
@@ -108,7 +137,9 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
 
     canton = _text(getattr(tax_return, 'canton_code', None), missing_lbl)
     year = _text(getattr(tax_return, 'tax_year', None), missing_lbl)
-    brand_name = settings.get_brand_config()["brand_name"]
+    brand = settings.get_brand_config()
+    brand_name = brand["brand_name"]
+    provider_name = brand["company_legal_name"]
     municipality = _text(getattr(tax_return, 'municipality_name', None), missing_lbl)
     muni_code = _text(getattr(tax_return, 'municipality_code', None), '261' if canton == 'ZH' else 'all')
     reference = str(getattr(tax_return, 'id', missing_lbl))
@@ -181,108 +212,14 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
                 rows.append((_text(item.get('description'), missing_lbl), _chf(item.get('amount'), missing_lbl)))
         return rows or [(empty_msg, missing_lbl)]
 
-    # ── 1. BARCODE-BLATT (Mandatory Sheet for Postal Submission) ───────────────
-    story.append(p(t('BARCODE-BLATT ZUR STEUERERKLÄRUNG', 'BARCODE SHEET FOR TAX RETURN'), 'title'))
-    story.append(p(
-        t(
-            f'Kanton {canton}  ·  Gemeinde {municipality} (BFS {muni_code})  ·  Steuerjahr {year}',
-            f'Canton {canton}  ·  Municipality {municipality} (BFS {muni_code})  ·  Tax Year {year}',
-        ),
-        'body',
-    ))
-    story.append(Spacer(1, 10))
-
-    # Generate 1D Code128 barcode and 2D QR Code
-    ahv_digits = re.sub(r'[^0-9]', '', ahv_number)
-    barcode_val = f"{year}-{canton}-{muni_code}-{ahv_digits}" if ahv_digits else f"{year}-{canton}-{muni_code}"
-    qr_payload = f"SUNTAX|{canton}|{year}|BFS:{muni_code}|AHV:{ahv_number}|NAME:{taxpayer_name}|REF:{reference[:18]}"
-
-    try:
-        bc_dwg = createBarcodeDrawing("Code128", value=barcode_val[:28], width=340, height=45, barHeight=32, barWidth=1.1)
-
-        qr_widget = QrCodeWidget(qr_payload)
-        bounds = qr_widget.getBounds()
-        bw = bounds[2] - bounds[0]
-        bh = bounds[3] - bounds[1]
-        qr_dwg = Drawing(70, 70, transform=[70.0 / bw, 0, 0, 70.0 / bh, 0, 0])
-        qr_dwg.add(qr_widget)
-
-        bc_table = Table([[bc_dwg, qr_dwg]], colWidths=[width * 0.76, width * 0.24])
-        bc_table.setStyle(TableStyle([
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('ALIGN', (0, 0), (0, 0), 'LEFT'),
-            ('ALIGN', (1, 0), (1, 0), 'RIGHT'),
-            ('BOX', (0, 0), (-1, -1), 1, border_color),
-            ('TOPPADDING', (0, 0), (-1, -1), 6),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
-            ('LEFTPADDING', (0, 0), (-1, -1), 8),
-            ('RIGHTPADDING', (0, 0), (-1, -1), 8),
-            ('BACKGROUND', (0, 0), (-1, -1), colors.white),
-        ]))
-        story.append(bc_table)
-    except Exception:
-        pass
-
-    story.append(Spacer(1, 10))
-    table(
-        [t('STEUERDATEN / METADATEN', 'TAX DECLARATION METADATA'), t('WERT', 'VALUE')],
-        [
-            (t('Steuerpflichtige Person', 'Taxpayer'), taxpayer_name),
-            (t('AHV-Nummer', 'AHV / AVS number'), ahv_number),
-            (t('Steuerjahr / Kanton', 'Tax year / Canton'), f'{year} / {canton}'),
-            (t('Wohnsitzgemeinde (BFS)', 'Municipality (BFS)'), f'{municipality} (BFS {muni_code})'),
-            (t('Dossier-Referenz', 'Dossier Reference'), reference),
-        ],
-        proportions=(0.40, 0.60),
-    )
-    story.append(Spacer(1, 10))
-
-    story.append(p(
-        t(
-            'DRUCKVORSCHRIFTEN FÜR DEN POSTVERSAND (KANTON ZÜRICH):\n'
-            '• Ausdruck zwingend schwarz auf weiss auf weissem Standardpapier (A4).\n'
-            '• Dieses Barcode-Blatt muss bei der postalischen Einreichung zuoberst auf die Steuererklärung gelegt werden.\n'
-            '• Das Dossier muss auf den dafür vorgesehenen Zeilen datiert und eigenhändig unterschrieben werden.\n'
-            '• Lege die erforderlichen Belege (Lohnausweis, Säule 3a, Bankauszüge) dem Dossier bei.',
-            'PRINTING & MAILING INSTRUCTIONS (CANTON ZURICH):\n'
-            '• Must be printed in high-contrast black on white on standard white A4 paper.\n'
-            '• This barcode sheet must be placed at the very top of your tax return dossier.\n'
-            '• The dossier must be dated and signed by hand on the designated signature lines.\n'
-            '• Include required supporting receipts (salary certificate, Pillar 3a, bank statements).',
-        ),
-        'small',
-    ))
-    story.append(Spacer(1, 10))
-
-    bc_sig_data = [
-        [
-            p(t('Ort, Datum:\n\n__________________________________', 'Place, Date:\n\n__________________________________'), 'small'),
-            p(t('Unterschrift Steuerpflichtige Person:\n\n__________________________________', 'Signature of Taxpayer:\n\n__________________________________'), 'small'),
-        ]
-    ]
-    bc_sig_table = Table(bc_sig_data, colWidths=[width * 0.45, width * 0.55])
-    bc_sig_table.setStyle(TableStyle([
-        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-        ('BACKGROUND', (0, 0), (-1, -1), bg_card),
-        ('BOX', (0, 0), (-1, -1), 1, border_color),
-        ('TOPPADDING', (0, 0), (-1, -1), 6),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
-        ('LEFTPADDING', (0, 0), (-1, -1), 8),
-        ('RIGHTPADDING', (0, 0), (-1, -1), 8),
-    ]))
-    story.append(bc_sig_table)
-
-    story.append(PageBreak())
-
-    # ── 2. HAUPTTEIL: Steuererklärung Zusammenfassung (Entwurf) ───────────────
     story.extend([
-        p(t('Zusammenfassung Steuererklärung', 'Tax Return Summary'), 'title'),
+        p(t('Ausfüllhilfe – nicht beim Steueramt einreichen', 'Filing guide – do not submit to the tax office'), 'title'),
         p(t(f'Steuerjahr {year}  /  Kanton {canton}  /  {municipality}', f'Tax year {year}  /  Canton {canton}  /  {municipality}')),
         Spacer(1, 8),
         p(
             t(
-                f'Erstellt durch {brand_name} zu deiner Prüfung. Diese Zusammenfassung dient der Vorbereitung und dem Postversand. Die Angaben aus der gespeicherten Berechnung sind Schätzwerte.',
-                f'Prepared by {brand_name} for your review. This summary is for preparation and postal filing. Figures from the saved calculation are estimates.',
+                f'Erstellt durch {brand_name} zu deiner Prüfung. Übertrage die Angaben in das Formular oder die Software des Kantons. Die Angaben aus der gespeicherten Berechnung sind Schätzwerte.',
+                f'Prepared by {brand_name} for your review. Transfer the information to your canton’s form or software. Figures from the saved calculation are estimates.',
             ),
             'small',
         ),
@@ -333,6 +270,25 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
         )
     )
 
+    guide = get_filing_guide(tax_return, profile, calculation)
+    for page in sorted({item["page"] for item in guide["rows"]}):
+        section(t(f'Übertrag ins Hauptformular, Seite {page}', f'Transfer to the main form, page {page}'))
+        rows = [
+            (
+                f'{item["number"]}  {item[locale]}',
+                *(
+                    (str(item["canton"]) if item.get("canton") is not None else missing_lbl,
+                     str(item["federal"]) if item.get("federal") is not None else missing_lbl)
+                    if "amount" not in item else (str(item["amount"]), "—")
+                ),
+            )
+            for item in guide["rows"] if item["page"] == page
+        ]
+        table([t("ZIFFER", "FORM FIELD"), t("STAAT / CHF", "CANTON / CHF"), t("BUND / CHF", "FEDERAL / CHF")],
+              rows, (0.64, 0.18, 0.18))
+    if guide["rows"]:
+        story.append(p(t("Quelle: Kanton Zürich, Hauptformular 300.", "Source: Canton Zürich, main form 300."), "small"))
+
     story.append(PageBreak())
     story.append(p(t('Erfasste Finanzen', 'Your recorded finances'), 'title'))
     story.append(
@@ -350,8 +306,8 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
         recorded(
             income,
             [
-                (t('Erwerbseinkommen', 'Employment income'), ('employment_income', 'gross_salary', 'total_employment_income')),
-                (t('Erwerbseinkommen Partner(in)', 'Spouse employment income'), ('employment_income_spouse',)),
+                (t('Nettolohn Person 1', 'Net salary, person 1'), ('net_salary', 'net_employment_income', 'employment_income')),
+                (t('Nettolohn Person 2', 'Net salary, person 2'), ('employment_income_spouse', 'spouse_employment_income', 'salary_p2')),
                 (t('Selbstständige Erwerbstätigkeit', 'Self-employment'), ('self_employment_income',)),
                 (t('Renten / Pensionen', 'Pensions'), ('pension_income',)),
                 (t('Mieterträge', 'Rental income'), ('rental_income',)),
@@ -465,56 +421,29 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
     default_portal = (t('Kantonales Steuerportal', 'Cantonal Tax Portal'), f'Kantonale Steuerverwaltung {canton}')
     portal_info = submission_portals.get(canton, default_portal)
 
-    section(t('07  Einreichungshinweise: Selbstdeklaration (Art. 110 DBG)', '07  Filing Information: Self-Declaration (Art. 110 DBG)'))
+    section(t('07  Einreichungshinweise', '07  Filing Information'))
     story.append(
         p(
             t(
-                f'Rechtliche Grundlage: Selbstdeklaration gemäss Art. 110 DBG (Bundesgesetz über die direkte Bundessteuer). '
                 f'Dieses Dokument ist ein Deklarationsdossier und eine Berechnungshilfe zur Vorbereitung deiner Steuererklärung und stellt keine Veranlagung durch eine Steuerbehörde dar. '
-                f'Du reichst deine Steuererklärung eigenverantwortlich über das kantonale Portal des Kantons {canton} ein ({portal_info[0]}) '
-                f'oder unterzeichnest die Druckfassung zur postalischen Zustellung an: {portal_info[1]}. '
+                f'Für deine Steuererklärung verwende die amtlichen Formulare oder Software des Kantons {canton} ({portal_info[0]}). '
                 f'Die verbindliche Veranlagung und Festsetzung der Steuerfaktoren erfolgt ausschliesslich durch die zuständige kantonale Steuerbehörde.',
-                f'Legal basis: Self-declaration pursuant to Art. 110 DBG (Swiss Federal Act on Direct Federal Taxation). '
                 f'This document is a declaration dossier and preparation aid for your tax return; it is not an assessment issued by a tax authority. '
-                f'You are responsible for filing through Canton {canton}\'s portal ({portal_info[0]}) '
-                f'or signing the declaration for postal submission to: {portal_info[1]}. '
+                f'To file, use the official forms or software provided by Canton {canton} ({portal_info[0]}). '
                 f'Binding tax assessment and final tax factor determination rest exclusively with the competent cantonal tax authority.',
             )
         )
     )
-    story.append(Spacer(1, 8))
-
-    sig_data = [
-        [
-            p(t('Ort, Datum:\n\n__________________________________', 'Place, Date:\n\n__________________________________'), 'small'),
-            p(t('Unterschrift Steuerpflichtige Person:\n\n__________________________________', 'Signature of Taxpayer:\n\n__________________________________'), 'small'),
-        ],
-        [
-            p('', 'small'),
-            p(t('Unterschrift Ehepartner / eingetr. Partner (bei gemeinsam veranlagten Paaren):\n\n__________________________________', 'Signature of Spouse / Registered Partner (for joint returns):\n\n__________________________________'), 'small'),
-        ]
-    ]
-    sig_table = Table(sig_data, colWidths=[width * 0.45, width * 0.55])
-    sig_table.setStyle(TableStyle([
-        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-        ('BACKGROUND', (0, 0), (-1, -1), bg_card),
-        ('BOX', (0, 0), (-1, -1), 1, border_color),
-        ('TOPPADDING', (0, 0), (-1, -1), 6),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
-        ('LEFTPADDING', (0, 0), (-1, -1), 8),
-        ('RIGHTPADDING', (0, 0), (-1, -1), 8),
-    ]))
-    story.append(sig_table)
-    story.append(Spacer(1, 8))
-    story.append(
-        p(
-            t(
-                'Erforderliche Belege (Lohnausweis, Säule 3a, Bankauszüge) sind der Steuererklärung beizulegen.',
-                'Requisite supporting documents (salary certificate, Pillar 3a, bank statements) must accompany this declaration.',
-            ),
-            'small',
-        )
-    )
+    receipt_check = rules_data_service.evaluate_receipts(tax_return, profile, documents or [])
+    for group, label in (
+        ("required_missing", t("Pflichtbelege ergänzen", "Add required receipts")),
+        ("attached_ok", t("Vorhandene Belege prüfen", "Check available receipts")),
+        ("keep_only_items", t("Belege aufbewahren", "Keep these records")),
+    ):
+        if receipt_check[group]:
+            section(label)
+            for item in receipt_check[group]:
+                story.append(p(item["label"] if is_de else item.get("label_en") or item["label"], "small"))
     breakdown = getattr(calculation, 'breakdown', None) or results.get('breakdown') or details.get('breakdown') or []
     if isinstance(breakdown, list) and breakdown:
         story.append(PageBreak())
@@ -548,7 +477,7 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
 
         # Running Header (Line 1: App + Year + Canton + Municipality)
         canvas.setFont('Helvetica-Bold', 8.5)
-        canvas.drawString(42, A4[1] - 28, f'{brand_name} · Steuererklärung {year} ({canton} / {municipality})')
+        canvas.drawString(42, A4[1] - 28, f'{provider_name} · {year} ({canton} / {municipality})')
         canvas.setFont('Helvetica', 7.5)
         canvas.drawRightString(A4[0] - 42, A4[1] - 28, header_badge)
 
@@ -570,7 +499,7 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
         canvas.setFillColor(colors.HexColor('#333333'))
         canvas.setFont('Helvetica', 7)
         canvas.drawString(42, 26, f'{ref_label}: {reference[:32]}  |  {taxpayer_name}  |  AHV: {ahv_number}')
-        canvas.drawRightString(A4[0] - 42, 26, f'{datetime.now(timezone.utc):%Y-%m-%d} UTC  |  Dossier Postversand')
+        canvas.drawRightString(A4[0] - 42, 26, f"{datetime.now(timezone.utc):%Y-%m-%d} UTC  |  {t('Ausfüllhilfe', 'Filing guide')}")
         canvas.restoreState()
 
     doc.build(story, onFirstPage=page_frame, onLaterPages=page_frame)

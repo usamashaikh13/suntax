@@ -93,8 +93,8 @@ test.describe('Scenario 05: Calculation and Review', () => {
     const estimateLabel = page.locator('text=/« ca. CHF [0-9’\'. ]+ »/');
     await expect(estimateLabel.first()).toBeVisible();
 
-    // Check Art. 110 DBG disclaimer text
-    await expect(page.locator('text=Art. 110 DBG').first()).toBeVisible();
+    await expect(page.getByText(/Diese Berechnung ist eine unverbindliche Schätzung/)).toBeVisible();
+    await expect(page.getByText(/Art\. 110 DBG/)).toHaveCount(0);
 
     await captureEvidence(page, 'sc05_01_dual_calc_banner', 'Top calculation banner with estimate label');
   });

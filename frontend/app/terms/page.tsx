@@ -12,7 +12,7 @@ export default function TermsPage() {
             <ArrowLeft className="h-4 w-4" /> Zurück zu {BRAND.name}
           </Link>
           <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium">
-            <ShieldCheck className="h-4 w-4 text-emerald-600" /> Schweizer Recht (Art. 110 DBG)
+            <ShieldCheck className="h-4 w-4 text-emerald-600" /> Schweizer Recht
           </div>
         </div>
 
@@ -33,8 +33,7 @@ export default function TermsPage() {
 
           <h2 className="text-base font-bold text-slate-900">2. Selbstdeklarationsprinzip und Verantwortung</h2>
           <p>
-            Gemäss Art. 110 des Bundesgesetzes über die direkte Bundessteuer (DBG) sowie den kantonalen Steuergesetzen gilt
-            in der Schweiz das <strong>Selbstdeklarationsprinzip</strong>. Der Steuerpflichtige ist allein für die
+            Die steuerpflichtige Person ist für die
             Vollständigkeit, Richtigkeit und rechtzeitige Einreichung seiner Steuererklärung verantwortlich.
           </p>
           <p>

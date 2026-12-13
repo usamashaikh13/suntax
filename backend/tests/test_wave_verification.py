@@ -538,7 +538,7 @@ async def test_pdf_export_language_endpoint_and_image_attachments_in_dossier(
     with fitz.open(stream=en_resp.content, filetype="pdf") as pdf_en:
         en_txt = "\n".join(p.get_text() for p in pdf_en)
     assert "TAX RETURN SUMMARY (DRAFT)" in en_txt
-    assert "07 Filing Information: Self-Declaration (Art. 110 DBG)" in en_txt
+    assert "07 Filing Information" in en_txt
     assert "Rechtliche Grundlage" not in en_txt
 
     # 2. XML + Dossier ZIP with PNG/JPEG attachments converted cleanly to deduplicated PDFs
@@ -555,10 +555,12 @@ async def test_pdf_export_language_endpoint_and_image_attachments_in_dossier(
             with fitz.open(stream=att_bytes, filetype="pdf") as att_pdf:
                 assert att_pdf.page_count >= 1
 
-        xml_bytes = zf.read("SunTax_ZH_2025.xml")
+        xml_bytes = zf.read("taxDeclaration.xml")
         root = ET.fromstring(xml_bytes)
         ns = {"e": "http://www.ech.ch/xmlns/eCH-0119/4"}
         paths = [el.text for el in root.findall(".//e:attachment/e:file/e:pathFileName", ns)]
         formats = [el.text for el in root.findall(".//e:attachment/e:documentFormat", ns)]
         assert paths == ["attachments/scan.pdf", "attachments/scan_2.pdf"]
         assert formats == ["application/pdf", "application/pdf"]
+        assert root.findall(".//e:documentCanton", ns)[0].text == "CH"
+        assert [el.text for el in root.findall(".//e:documentType", ns)] == ["015", "020"]

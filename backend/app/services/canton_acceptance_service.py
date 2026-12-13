@@ -245,7 +245,8 @@ class LocalPreflightValidationService:
         gate5_errors: List[str] = []
         dossier_buf = io.BytesIO()
         with zipfile.ZipFile(dossier_buf, "w", zipfile.ZIP_DEFLATED) as zf:
-            zf.writestr(f"SunTax_{canton_code}_{tax_return.tax_year}.xml", xml_str.encode("utf-8"))
+            zf.writestr("taxDeclaration.xml", xml_str.encode("utf-8"))
+            zf.writestr("attachments/", b"")
             zf.writestr(f"SunTax_{canton_code}_{tax_year_str(tax_return)}_summary.pdf", pdf_bytes)
 
             xml_attachments = root.findall(".//ech0119:attachment", namespaces)

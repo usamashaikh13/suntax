@@ -145,7 +145,7 @@ class TestLegalFilingMechanism:
         )
 
         xml_output = generate_ech_xml(dummy_return, dummy_profile, dummy_calc)
-        assert "Selbstdeklaration pursuant to Art. 110 DBG" in xml_output
+        assert "Taxpayer declaration" in xml_output
         assert "DirectTaxpayerFiling" in xml_output
         assert "ESTV / Eidgenoessische Steuerverwaltung" in xml_output
 

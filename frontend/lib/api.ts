@@ -831,6 +831,16 @@ export const taxEngineApi = {
     return response.data;
   },
 
+  async getFilingGuide(taxReturnId: string): Promise<{
+    mode: string;
+    source: string | null;
+    rows: Array<{ page: number; number: string; de: string; en: string;
+      amount?: number | null; canton?: number | null; federal?: number | null }>;
+  }> {
+    const response = await apiClient.get(`/tax-returns/${taxReturnId}/filing-guide`);
+    return response.data;
+  },
+
   /**
    * Exports the tax return as a PDF.
    */

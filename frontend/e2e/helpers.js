@@ -7,8 +7,8 @@ const { createHmac } = require('node:crypto');
 
 const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:8000/api/v1';
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
-const EVIDENCE_DIR = '/Users/osamashaikh/.gemini/antigravity/brain/b9c7cd63-97a4-416c-af83-0fa8d84d8782/e2e_evidence';
-const FIXTURES_DIR = '/Users/osamashaikh/.gemini/antigravity/scratch/suntax/e2e_fixtures';
+const EVIDENCE_DIR = process.env.SUNTAX_E2E_EVIDENCE_DIR || path.resolve(__dirname, '../test-results/evidence');
+const FIXTURES_DIR = path.resolve(__dirname, '../../e2e_fixtures');
 
 if (!fs.existsSync(EVIDENCE_DIR)) {
   fs.mkdirSync(EVIDENCE_DIR, { recursive: true });
@@ -27,7 +27,7 @@ async function captureEvidence(page, name, description = '') {
 /**
  * Register a unique synthetic test user directly via API
  */
-async function createTestUser(prefix = 'tester') {
+async function registerTestUser(prefix = 'tester') {
   const timestamp = Date.now() + Math.floor(Math.random() * 1000);
   const email = `${prefix}_${timestamp}@suntax-synthetic.ch`;
   const password = 'TestPassword2026!';
@@ -44,6 +44,24 @@ async function createTestUser(prefix = 'tester') {
     throw new Error(`Failed to create test user: ${res.status} ${txt}`);
   }
 
+  return { email, password, full_name };
+}
+
+function currentTotp(setupKey) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const bits = [...setupKey.replace(/=+$/, '')]
+    .map(char => alphabet.indexOf(char).toString(2).padStart(5, '0'))
+    .join('');
+  const secret = Buffer.from((bits.match(/.{8}/g) || []).map(byte => parseInt(byte, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const digest = createHmac('sha1', secret).update(counter).digest();
+  const offset = digest[digest.length - 1] & 0x0f;
+  return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1000000).padStart(6, '0');
+}
+
+async function createTestUser(prefix = 'tester') {
+  const { email, password, full_name } = await registerTestUser(prefix);
   // Login to get tokens (handle mandatory 2FA challenge)
   const loginRes = await fetch(`${BACKEND_URL}/auth/login`, {
     method: 'POST',
@@ -56,16 +74,7 @@ async function createTestUser(prefix = 'tester') {
   let refreshToken = loginData.refresh_token;
 
   if (loginData.two_factor_enrollment_required && loginData.temp_token && loginData.two_factor_setup_secret) {
-    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-    const bits = [...loginData.two_factor_setup_secret.replace(/=+$/, '')]
-      .map(char => alphabet.indexOf(char).toString(2).padStart(5, '0'))
-      .join('');
-    const secret = Buffer.from((bits.match(/.{8}/g) || []).map(byte => parseInt(byte, 2)));
-    const counter = Buffer.alloc(8);
-    counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
-    const digest = createHmac('sha1', secret).update(counter).digest();
-    const offset = digest[digest.length - 1] & 0x0f;
-    const code = String((digest.readUInt32BE(offset) & 0x7fffffff) % 1000000).padStart(6, '0');
+    const code = currentTotp(loginData.two_factor_setup_secret);
     const twoFaRes = await fetch(`${BACKEND_URL}/auth/login/2fa`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -144,6 +153,8 @@ module.exports = {
   FIXTURES_DIR,
   captureEvidence,
   createTestUser,
+  registerTestUser,
+  currentTotp,
   setAuthSession,
   clearAuthSession,
   createTestTaxReturn,

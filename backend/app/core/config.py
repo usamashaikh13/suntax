@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     )
 
     # ── Centralized Brand Configuration (Addendum 1 Section 1) ───────────────
+    COMPANY_LEGAL_NAME: str = str(_BRAND_DEFAULTS.get("company_legal_name", "Sun Group KLG"))
     BRAND_NAME: str = str(_BRAND_DEFAULTS.get("brand_name", "SunTax"))
     BRAND_SHORT_LEFT: str = str(_BRAND_DEFAULTS.get("brand_short_left", "Sun"))
     BRAND_SHORT_RIGHT: str = str(_BRAND_DEFAULTS.get("brand_short_right", "Tax"))
@@ -117,6 +118,7 @@ class Settings(BaseSettings):
         )
         return {
             "brand_name": effective_name,
+            "company_legal_name": self.COMPANY_LEGAL_NAME,
             "brand_short_left": left,
             "brand_short_right": right,
             "brand_domain": self.BRAND_DOMAIN,
@@ -193,6 +195,10 @@ class Settings(BaseSettings):
 
     # ── Upload limits ─────────────────────────────────────────────────────────
     MAX_UPLOAD_SIZE_MB: int = 50
+    MAX_FILES_PER_UPLOAD: int = 10
+    DOCUMENT_SCAN_SOCKET: Optional[str] = None
+    DOCUMENT_SCAN_TIMEOUT_SECONDS: int = 30
+    RATE_LIMIT_UPLOAD: str = "15/minute"
 
     @property
     def max_upload_size_bytes(self) -> int:
@@ -202,10 +208,7 @@ class Settings(BaseSettings):
         "application/pdf",
         "image/jpeg",
         "image/png",
-        "image/tiff",
-        "image/webp",
         "image/heic",
-        "image/heif",
     ]
 
     # ── CORS ──────────────────────────────────────────────────────────────────

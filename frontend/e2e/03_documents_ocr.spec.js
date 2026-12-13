@@ -77,24 +77,30 @@ test.describe('Scenario 3: Documents and OCR Pipeline', () => {
     const fileInput = page.locator('input[type="file"]');
     await fileInput.setInputFiles(exeFile);
 
-    // Dropzone or toast should indicate invalid file rejected
-    await page.waitForTimeout(1000);
-    const toastMessage = await page.locator('body').textContent();
-    const hasRejectionNotice = toastMessage.includes('rejected') || toastMessage.includes('Invalid') || toastMessage.includes('Unterstützte Formate');
-    console.log('[SECURITY FINDING 3.4] Unsupported executable file rejected:', hasRejectionNotice);
+    await expect(page.getByRole('button', { name: /Dokument\(e\) hochladen/i })).toBeHidden();
+    await expect(page.getByText('unsupported_executable.exe', { exact: true })).toHaveCount(0);
     await captureEvidence(page, 'sc03_04_unsupported_file_rejected', 'Rejection of unsupported executable file');
   });
 
-  test('3.5 Corrupt file handling', async ({ page }) => {
+  test('3.5 Corrupt file handling', async ({ page, request }) => {
     const corruptFile = path.join(FIXTURES_DIR, 'corrupt.pdf');
     const fileInput = page.locator('input[type="file"]');
     await fileInput.setInputFiles(corruptFile);
 
     const uploadBtn = page.getByRole('button', { name: /Dokument\(e\) hochladen/i });
-    if (await uploadBtn.isVisible()) {
-      await uploadBtn.click();
-      await page.waitForTimeout(2000);
-    }
+    const [upload] = await Promise.all([
+      page.waitForResponse(res => res.url().includes('/documents/upload') && res.request().method() === 'POST'),
+      uploadBtn.click(),
+    ]);
+    expect(upload.status()).toBe(202);
+    const [document] = await upload.json();
+    await expect.poll(async () => {
+      const response = await request.get(`${BACKEND_URL}/documents/${document.id}/status`, {
+        headers: { Authorization: `Bearer ${user.accessToken}` },
+      });
+      expect(response.ok()).toBeTruthy();
+      return (await response.json()).processing_status;
+    }, { timeout: 15000 }).toBe('failed');
     await captureEvidence(page, 'sc03_05_corrupt_file_handling', 'Corrupt file status');
   });
 

@@ -29,6 +29,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.rate_limits import route_limit
 from app.core.database import get_db, set_rls_user_id
 from app.core.security import (
     add_token_to_denylist,
@@ -264,6 +265,7 @@ async def verify_email_post(
     response_model=TokenResponse,
     summary="Authenticate and receive JWT tokens or 2FA challenge",
 )
+@route_limit(lambda: settings.RATE_LIMIT_LOGIN)
 async def login(
     payload: UserLoginRequest,
     request: Request,
@@ -399,6 +401,7 @@ async def login(
     response_model=TokenResponse,
     summary="Submit 2FA TOTP code to finalize authentication",
 )
+@route_limit(lambda: settings.RATE_LIMIT_LOGIN)
 async def login_2fa(
     payload: TwoFactorLoginRequest,
     request: Request,

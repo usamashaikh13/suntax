@@ -24,11 +24,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
+from app.models.audit_log import AuditLog
 from app.models.document import Document
 from app.models.tax_calculation import TaxCalculation
 from app.models.tax_profile import TaxProfile
 from app.models.tax_return import TaxReturn
 from app.services.document_extractor import document_extractor
+from app.services.document_scan import scan_document
 from app.services.ocr_service import (
     OcrCorruptError,
     OcrError,
@@ -126,6 +128,23 @@ class DocumentPipelineService:
             doc.processing_status = "queued"
             await db.commit()
             raise dl_exc
+
+        scan_result = await scan_document(file_bytes)
+        if scan_result in ("infected", "unavailable"):
+            db.add(AuditLog(
+                user_id=str(doc.user_id),
+                action=f"document.scan.{scan_result}",
+                resource_type="document",
+                resource_id=str(doc.id),
+                success=False,
+            ))
+            return await self._mark_failed(
+                doc,
+                "Die Datei wurde aus Sicherheitsgründen abgelehnt."
+                if scan_result == "infected"
+                else "Die Sicherheitsprüfung ist vorübergehend nicht verfügbar.",
+                db,
+            )
 
         # Execute OCR with timeout in a worker thread (serialized to protect CPU on cloud containers)
         try:
@@ -489,14 +508,14 @@ class DocumentPipelineService:
                 if income.get("net_salary_source") != "manual" and any(r.get("net_salary_approved") for r in emp_records):
                     income["net_salary"] = round(sum(r.get("net_salary", 0.0) for r in emp_records if r.get("net_salary_approved")), 2)
                     income["net_salary_source"] = "salary_certificate"
+                    if net_approved:
+                        applied_fields.append("net_salary")
                 elif income.get("net_salary_source") != "manual" and "net_salary" in income:
                     income.pop("net_salary", None)
                     income.pop("net_salary_source", None)
 
                 if gross_approved:
                     applied_fields.append("employment_income")
-                if net_approved:
-                    applied_fields.append("net_salary")
 
             # Combine BVG / Pillar 2 pension deductions across multiple employers
             if bvg_approved:
@@ -773,6 +792,9 @@ class DocumentPipelineService:
             else:
                 income_contributions.pop(document.id, None)
             income["_doc_contributions"] = income_contributions
+
+        if not applied_fields:
+            return []
 
         # Save profile updates
         profile.income_data = income

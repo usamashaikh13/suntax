@@ -310,7 +310,8 @@ class TaxProfile:
     education_expenses: Decimal = Decimal("0")         # Continuing education / retraining
     meal_type: str = "out"                             # "out" | "cheap" | "none" | "shift_meals"
     meal_shift_days: int = 0
-    commute_spouse: Decimal = Decimal("0")             # Partner 2 commuting costs when married
+    commute_spouse: Decimal = Decimal("0")             # Legacy partner 2 public transport cost
+    spouse_work: dict[str, Any] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
@@ -874,8 +875,14 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
     real_estate = getattr(profile, "real_estate", []) or []
 
     marital_val = personal.get("marital_status") or personal.get("civil_status", "single")
+    marital_aliases = {
+        "verheiratet": "married",
+        "partnership": "registered_partnership",
+        "eingetragene partnerschaft": "registered_partnership",
+    }
+    normalized_marital_status = str(marital_val).strip().lower()
     try:
-        marital_status = MaritalStatus(str(marital_val).lower())
+        marital_status = MaritalStatus(marital_aliases.get(normalized_marital_status, normalized_marital_status))
     except ValueError:
         marital_status = MaritalStatus.SINGLE
 
@@ -891,15 +898,20 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
     # net salary (Lohnausweis, Ziffer 11).  Older records may only contain a
     # gross/employment value, so retain it as a backwards-compatible fallback
     # rather than silently taxing both figures.
-    reported_net_salary = _val(
-        income.get("net_salary") or income.get("net_employment_income")
-    )
-    gross_emp = reported_net_salary if reported_net_salary > Decimal("0") else _val(
+    reported_net_salary = income.get("net_salary")
+    if reported_net_salary is None:
+        reported_net_salary = income.get("net_employment_income")
+    gross_emp = _val(reported_net_salary) if reported_net_salary is not None or income.get("employment_records") else _val(
         income.get("total_employment_income")
         or income.get("gross_salary")
         or income.get("employment_income")
     )
-    spouse_emp = _val(income.get("employment_income_spouse") or income.get("spouse_employment_income"))
+    spouse_salary = income.get("employment_income_spouse")
+    if spouse_salary is None:
+        spouse_salary = income.get("spouse_employment_income", income.get("salary_p2"))
+    spouse_emp = max(_ZERO, _val(spouse_salary))
+    if deductions.get("spouse_works") == "no":
+        spouse_emp = _ZERO
     side_job = _val(income.get("side_job_income"))
     ahv_pension = _val(income.get("ahv_pension") or income.get("pension_income"))
     pk_pension = _val(income.get("pk_pension"))
@@ -1172,6 +1184,7 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
         meal_type=meal_type,
         meal_shift_days=max(0, min(int(_val(deductions.get("meal_shift_days"))), 366)),
         commute_spouse=commute_spouse,
+        spouse_work=deductions.get("spouse_work") or {},
     )
 
 
@@ -1284,7 +1297,7 @@ class TaxCalculationEngine:
 
         gross_income = (
             profile.gross_employment_income
-            + profile.spouse_employment_income
+            + (profile.spouse_employment_income if is_married else _ZERO)
             + profile.side_job_income
             + profile.ahv_pension
             + profile.pk_pension
@@ -1578,6 +1591,7 @@ class TaxCalculationEngine:
             marital_status=profile.marital_status,
             rule_version=rules.version,
             calculated_at=datetime.utcnow(),
+            gross_income=gross_income,
             taxable_income=canton_taxable_income,
             taxable_wealth=taxable_wealth,
             canton_taxable_income=canton_taxable_income,
@@ -1819,19 +1833,12 @@ class TaxCalculationEngine:
             return Decimal("0.5"), qualifies, qualifies, _ZERO
         return Decimal("1"), True, True, _ZERO
 
-    def _compute_deductions_for_level(
-        self,
-        profile: TaxProfile,
-        rules: TaxRuleSet,
-        level: str,  # "canton" | "federal"
-        gross_income: Decimal,
-        is_married: bool,
-    ) -> tuple[Decimal, list[dict[str, Any]], dict[str, Decimal]]:
-        lvl = level.lower()
+    def _work_deductions(
+        self, profile: TaxProfile, rules: TaxRuleSet, lvl: str
+    ) -> tuple[list[dict[str, Any]], dict[str, Decimal]]:
         lim = rules.federal_deductions if lvl == "federal" else rules.cantonal_deductions
         items: list[dict[str, Any]] = []
         dmap: dict[str, Decimal] = {}
-        kid_factor, _, _, child_alimony = self._resolve_custody_flags(profile)
         net_emp_main = profile.net_salary if profile.net_salary > _ZERO else profile.gross_employment_income
         eff_days = max(0, profile.working_days - profile.home_office_days - profile.holidays)
 
@@ -1882,9 +1889,6 @@ class TaxCalculationEngine:
             commute_label = "Fahrkosten (ÖV)"
             commute_code = "commute_total"
             commute_expl = f"Effektive Kosten bis max. CHF {cap:,.0f}"
-
-        if is_married and profile.commute_spouse > _ZERO and profile.commute_mode != "foot":
-            commute_amt = _chf(commute_amt + min(profile.commute_spouse, lim.commuting_max_chf))
 
         items.append({
             "code": commute_code,
@@ -1967,6 +1971,55 @@ class TaxCalculationEngine:
         })
         dmap["professional_expenses"] = prof_amt
 
+        return items, dmap
+
+    def _compute_deductions_for_level(
+        self,
+        profile: TaxProfile,
+        rules: TaxRuleSet,
+        level: str,  # "canton" | "federal"
+        gross_income: Decimal,
+        is_married: bool,
+    ) -> tuple[Decimal, list[dict[str, Any]], dict[str, Decimal]]:
+        lvl = level.lower()
+        lim = rules.federal_deductions if lvl == "federal" else rules.cantonal_deductions
+        items: list[dict[str, Any]] = []
+        dmap: dict[str, Decimal] = {}
+        kid_factor, _, _, child_alimony = self._resolve_custody_flags(profile)
+        main_items, main_work = self._work_deductions(profile, rules, lvl)
+        items.extend(main_items)
+        dmap.update(main_work)
+        spouse_work_costs = _ZERO
+        spouse_salary = profile.spouse_employment_income
+        spouse_work = profile.spouse_work
+        if is_married and spouse_salary > _ZERO:
+            ticket = Decimal(str(spouse_work.get("ticket_cost", profile.commute_spouse)))
+            spouse = replace(
+                profile,
+                gross_employment_income=spouse_salary,
+                net_salary=spouse_salary,
+                has_company_car=False,
+                has_canteen=False,
+                commuting_expense_claimed=ticket,
+                equipment_expense_claimed=_ZERO,
+                meals_expense_claimed=_ZERO,
+                commute_mode=spouse_work.get("commute_mode", "pt"),
+                commute_alternative_oev=ticket,
+                commute_km_per_day=2 * Decimal(str(spouse_work.get("commute_km_one_way", 0))),
+                car_reason=spouse_work.get("car_reason", ""),
+                working_days=spouse_work.get("working_days", 240),
+                holidays=spouse_work.get("holidays", 0),
+                home_office_days=spouse_work.get("home_office_days", 0),
+                meal_type=spouse_work.get("meal_type", "none"),
+                meal_shift_days=spouse_work.get("meal_shift_days", 0),
+            )
+            spouse_items, spouse_amounts = self._work_deductions(spouse, rules, lvl)
+            for item in spouse_items:
+                items.append({**item, "code": item["code"] + "_spouse", "label": item["label"] + " (Person 2)"})
+            for code, amount in spouse_amounts.items():
+                dmap[code] += amount
+            spouse_work_costs = sum(spouse_amounts.values(), _ZERO)
+
         # 3b. Side-job expenses (Nebenerwerb)
         side_amt = _ZERO
         if profile.side_job_income > _ZERO:
@@ -1987,8 +2040,22 @@ class TaxCalculationEngine:
         # 4. Pillar 3a (plus optional spouse Pillar 3a)
         p3a_limit = lim.pillar3a_self_employed_max if profile.is_self_employed else lim.pillar3a_employed_max
         p3a_amt = _chf(min(profile.pillar3a_contribution, p3a_limit))
-        if is_married and profile.pillar3a_spouse > _ZERO:
-            p3a_amt = _chf(p3a_amt + min(profile.pillar3a_spouse, lim.pillar3a_employed_max))
+        spouse_p3a = _ZERO
+        if is_married and spouse_salary > _ZERO:
+            spouse_p3a_limit = lim.pillar3a_employed_max if spouse_work.get("has_pillar2", True) else min(
+                lim.pillar3a_self_employed_max, _chf(spouse_salary * Decimal("0.20"))
+            )
+            spouse_p3a = _chf(min(profile.pillar3a_spouse, spouse_p3a_limit))
+            if spouse_p3a > _ZERO:
+                items.append({
+                    "code": "pillar3a_spouse",
+                    "label": "Säule 3a (Person 2)",
+                    "amount": spouse_p3a,
+                    "level": lvl,
+                    "form_field": "10.1",
+                    "rule_type": "cap",
+                    "source_ref": "BVG Art. 82 / BVV3",
+                })
         items.append({
             "code": "pillar3a",
             "label": "Säule 3a",
@@ -1999,7 +2066,7 @@ class TaxCalculationEngine:
             "source_ref": "BVG Art. 82 / BVV3",
             "explanation": f"Beiträge bis max. CHF {p3a_limit:,.0f}",
         })
-        dmap["pillar3a"] = p3a_amt
+        dmap["pillar3a"] = p3a_amt + spouse_p3a
 
         # 4b. Pillar 3a retroactive catch-up (from tax year 2026)
         p3a_catchup_cap = lim.pillar3a_catchup_max if rules.tax_year >= 2026 else _ZERO
@@ -2053,18 +2120,25 @@ class TaxCalculationEngine:
 
         # 4e. Two-earner & married deductions
         two_earner_amt = _ZERO
-        if is_married and profile.spouse_employment_income > _ZERO:
+        main_salary = profile.net_salary or profile.gross_employment_income
+        if is_married and main_salary + profile.side_job_income > _ZERO and spouse_salary > _ZERO:
+            main_remaining = max(
+                _ZERO, main_salary + profile.side_job_income - side_amt
+                - sum(main_work.values(), _ZERO) - p3a_amt - p3a_catchup_amt - pk_buyin_amt
+            )
+            spouse_remaining = max(_ZERO, spouse_salary - spouse_work_costs - spouse_p3a)
+            lower_earnings = min(main_remaining, spouse_remaining)
             if lim.two_earner_rate > _ZERO:
-                calc_ze = _chf(profile.spouse_employment_income * lim.two_earner_rate)
-                two_earner_amt = min(profile.spouse_employment_income, max(min(profile.spouse_employment_income, lim.two_earner_min), min(calc_ze, lim.two_earner_max)))
+                rate_deduction = _chf(lower_earnings * lim.two_earner_rate)
+                two_earner_amt = min(lower_earnings, max(lim.two_earner_min, min(rate_deduction, lim.two_earner_max)))
             elif lim.two_earner_deduction > _ZERO:
-                two_earner_amt = min(profile.spouse_employment_income, lim.two_earner_deduction)
+                two_earner_amt = min(lower_earnings, lim.two_earner_deduction)
         items.append({
             "code": "two_earner",
             "label": "Zweiverdienerabzug",
             "amount": two_earner_amt,
             "level": lvl,
-            "form_field": "15.2",
+            "form_field": "17",
             "rule_type": "flat",
             "source_ref": "DBG Art. 33 Abs. 2" if lvl == "federal" else f"StG {rules.canton_code} § 31 Abs. 2",
             "explanation": "Sonderabzug bei Erwerbstätigkeit beider Ehegatten",
@@ -2077,9 +2151,9 @@ class TaxCalculationEngine:
             "label": "Verheiratetenabzug",
             "amount": married_ded_amt,
             "level": lvl,
-            "form_field": "15.3",
+            "form_field": "24.4",
             "rule_type": "flat",
-            "source_ref": "DBG Art. 33 Abs. 2",
+            "source_ref": "DBG Art. 35 Abs. 1 lit. c",
             "explanation": f"Pauschaler Verheiratetenabzug CHF {lim.married_deduction:,.0f}",
         })
         dmap["married_deduction"] = married_ded_amt

@@ -43,10 +43,7 @@ const ACCEPTED_TYPES = {
   'application/pdf': ['.pdf'],
   'image/jpeg': ['.jpg', '.jpeg'],
   'image/png': ['.png'],
-  'image/webp': ['.webp'],
-  'image/tiff': ['.tif', '.tiff'],
   'image/heic': ['.heic'],
-  'image/heif': ['.heif'],
 };
 
 const MAX_SIZE = 50 * 1024 * 1024; // 50 MB
@@ -227,7 +224,7 @@ export function DocumentUploader({
             : status === 413
             ? (isGerman ? 'Datei überschreitet das Limit von 50 MB.' : 'File exceeds 50MB maximum upload limit.')
             : status === 415
-            ? (isGerman ? 'Nicht unterstütztes Format. Erlaubt: PDF, JPG, PNG, WEBP, TIFF, HEIC.' : 'Unsupported format. Allowed: PDF, JPG, PNG, WEBP, TIFF, HEIC.')
+            ? (isGerman ? 'Nicht unterstütztes Format. Erlaubt: PDF, JPG, PNG, HEIC.' : 'Unsupported format. Allowed: PDF, JPG, PNG, HEIC.')
             : formatApiError(err, isGerman ? 'Dokumenten-Upload fehlgeschlagen.' : 'Document upload failed.');
 
         if (status === 503) {
@@ -356,8 +353,8 @@ export function DocumentUploader({
           </p>
           <p className="text-xs text-slate-500 mt-1">
             {isGerman
-              ? 'Unterstützte Formate: PDF, JPG, PNG, WEBP, TIFF, HEIC (Max. 50 MB)'
-              : 'Supported formats: PDF, JPG, PNG, WEBP, TIFF, HEIC (Max. 50 MB)'}
+              ? 'Unterstützte Formate: PDF, JPG, PNG, HEIC (Max. 50 MB)'
+              : 'Supported formats: PDF, JPG, PNG, HEIC (Max. 50 MB)'}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-1.5 mt-3">
             <span className="text-[11px] text-slate-400">

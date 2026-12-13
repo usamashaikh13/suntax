@@ -18,7 +18,10 @@ from app.core.validators import validate_birth_date, validate_swiss_ahv
 
 
 class ChildData(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     name: Optional[str] = None
+    birth_year: Optional[int] = Field(default=None, ge=1900, le=datetime.now().year)
     date_of_birth: Optional[str] = None  # ISO date string
     custody: Optional[str] = None  # joint | full | none
 
@@ -143,6 +146,19 @@ class OtherDeduction(BaseModel):
     amount: float
 
 
+class SpouseWorkData(BaseModel):
+    commute_mode: Literal["pt", "bike", "car", "foot"] = "pt"
+    ticket_cost: float = Field(default=0, ge=0)
+    commute_km_one_way: float = Field(default=0, ge=0)
+    car_reason: Literal["", "noov", "time", "employer", "health"] = ""
+    working_days: int = Field(default=240, ge=0, le=240)
+    holidays: int = Field(default=0, ge=0, le=240)
+    home_office_days: int = Field(default=0, ge=0, le=240)
+    meal_type: Literal["none", "out", "cheap", "shift_meals"] = "none"
+    meal_shift_days: int = Field(default=0, ge=0, le=366)
+    has_pillar2: bool = True
+
+
 class DeductionsData(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -154,6 +170,8 @@ class DeductionsData(BaseModel):
     pillar3a_contributions: Optional[float] = None
     health_insurance_premiums: Optional[float] = None
     medical_expenses: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    spouse_work: Optional[SpouseWorkData] = None
+    pillar3a_spouse: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
     alimony_paid: Optional[float] = None
     childcare_expenses: Optional[float] = None
     donations: Optional[float] = None

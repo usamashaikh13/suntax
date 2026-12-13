@@ -375,6 +375,8 @@ export default function TaxReturnDetailPage() {
           marital_status: startCivilStatus,
           home_ownership_excluded: startFit[3],
           children_count: startKids,
+          ...(Array.isArray((existingPersonal as any).children)
+            ? { children: (existingPersonal as any).children.slice(0, startKids) } : {}),
           canton_code: selectedMunicipality?.canton || startPlzResult?.default_canton || taxReturn?.canton_code,
           ...(selectedMunicipality ? { municipality_code: selectedMunicipality.bfs, municipality_name: selectedMunicipality.name } : {}),
           ...(startDob ? { date_of_birth: startDob } : {}),

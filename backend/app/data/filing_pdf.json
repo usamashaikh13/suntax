@@ -1,0 +1,21 @@
+{
+  "default_mode": "ausfuellhilfe",
+  "cantons": {
+    "ZH": {
+      "mode": "ausfuellhilfe",
+      "forms": {
+        "2025": "https://www.zh.ch/content/dam/zhweb/bilder-dokumente/themen/steuern-finanzen/steuern/natuerlichepersonen/2025/est-formulare/300%20STE%20ZH%202025%20HA%20DEF.pdf",
+        "2026": "https://www.zh.ch/content/dam/zhweb/bilder-dokumente/themen/steuern-finanzen/steuern/natuerlichepersonen/2026/est-formulare-uj/300%20STE%20ZH%202026.pdf"
+      },
+      "fields": [
+        {"page": 2, "number": "100", "de": "Nettolohn Person 1", "en": "Net salary, person 1", "source": "income", "keys": ["net_salary", "net_employment_income"]},
+        {"page": 2, "number": "101", "de": "Nettolohn Person 2", "en": "Net salary, person 2", "source": "income", "keys": ["employment_income_spouse", "spouse_employment_income", "salary_p2"]},
+        {"page": 2, "number": "150", "de": "Ertrag aus Wertschriften und Guthaben", "en": "Income from securities and balances", "source": "income", "keys": ["securities_income", "interest_dividends"]},
+        {"page": 3, "number": "250", "de": "Schuldzinsen", "en": "Debt interest", "source": "deduction", "keys": ["interest_expenses"]},
+        {"page": 3, "number": "270", "de": "Versicherungsprämien und Sparzinsen", "en": "Insurance premiums and savings interest", "source": "deduction", "keys": ["health_insurance"]},
+        {"page": 3, "number": "290", "de": "Zweiverdienerabzug", "en": "Two-earner deduction", "source": "deduction", "keys": ["two_earner"]},
+        {"page": 3, "number": "376", "de": "Drittbetreuungskosten", "en": "Third-party childcare expenses", "source": "deduction", "keys": ["childcare"]}
+      ]
+    }
+  }
+}

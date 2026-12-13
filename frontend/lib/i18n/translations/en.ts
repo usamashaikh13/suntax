@@ -343,7 +343,7 @@ const rawEn: TranslationDictionary = {
     summaryYear: 'Tax Period',
     summaryTotalDue: 'Estimated Tax Due',
     declarationCheckboxText:
-      'I hereby confirm that all information provided is true, correct, and complete to the best of my knowledge (Art. 110 DBG).',
+      'I hereby confirm that all information provided is true, correct, and complete to the best of my knowledge.',
     spouseSectionTitle: 'Spouse Approval (Art. 113 DBG)',
     spouseSectionDesc:
       'For married couples, Art. 113 DBG requires the spouse to review and approve the joint tax return before filing.',
@@ -429,7 +429,7 @@ const rawEn: TranslationDictionary = {
     statusDraft: 'Draft',
     statusInProgress: 'In Progress',
     statusReview: 'Under Review',
-    statusConfirmed: 'Confirmed (Art. 110 DBG)',
+    statusConfirmed: 'Confirmed',
     statusDossierReady: 'Dossier Ready (Postal Filing)',
     statusReadyForDownload: 'Dossier Ready',
     statusReadyForPostalFiling: 'Ready for Postal Filing',

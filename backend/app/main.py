@@ -9,9 +9,9 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
-from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from slowapi.util import get_remote_address
+from app.core.rate_limits import limiter
 
 from app.core.config import settings
 from app.core.database import engine
@@ -30,11 +30,6 @@ if settings.SENTRY_DSN:
         # Do NOT send PII to Sentry
         send_default_pii=False,
     )
-
-# ---------------------------------------------------------------------------
-# Rate limiter
-# ---------------------------------------------------------------------------
-limiter = Limiter(key_func=get_remote_address)
 
 # ---------------------------------------------------------------------------
 # WebSocket connection manager (simple in-memory; use Redis pub/sub for prod scale)

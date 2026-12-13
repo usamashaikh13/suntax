@@ -188,7 +188,7 @@ test.describe('Scenario 14: Complete User Flow in German and English', () => {
     await simulateSandboxPayment(taxReturnId, user.accessToken);
 
     await page.reload();
-    await expect(page.getByText('Einreichung per Postversand')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText('PDF nach der Zahlung', { exact: true })).toBeVisible({ timeout: 10000 });
     const [pdfDownload] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: 'Dossier als PDF herunterladen', exact: true }).click(),
@@ -306,7 +306,7 @@ test.describe('Scenario 14: Complete User Flow in German and English', () => {
     await simulateSandboxPayment(taxReturnId, user.accessToken);
     await page.goto(`${FRONTEND_URL}/tax-returns/${taxReturnId}?step=submit`);
     await page.waitForLoadState('networkidle');
-    await expect(page.locator('text=Postal filing')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText('PDF after payment', { exact: true })).toBeVisible({ timeout: 10000 });
     await expect(page.getByTestId('receipt-check-card')).toBeVisible();
 
     const [pdfRequest, pdfDownload] = await Promise.all([

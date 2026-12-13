@@ -291,7 +291,7 @@ function PartnerConfirmContent() {
 
       {/* Footer */}
       <div className="text-center text-xs text-slate-400 mt-10">
-        {BRAND.companyLegalName} · {isGerman ? 'Schweizer Steuerplattform' : 'Swiss Tax Platform'} · {isGerman ? 'Datenschutz gemäss nDSG & Art. 110/113 DBG' : 'Data protection under FADP & Art. 110/113 DBG'}
+        {BRAND.companyLegalName} · {isGerman ? 'Schweizer Steuerplattform' : 'Swiss Tax Platform'} · {isGerman ? 'Datenschutz gemäss nDSG' : 'Data protection under FADP'}
       </div>
     </div>
   )

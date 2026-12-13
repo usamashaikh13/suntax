@@ -196,8 +196,8 @@ export function LiveTaxCounter({
 
               <p className="text-[10px] text-slate-400 pt-1 leading-snug">
                 {isGerman
-                  ? 'Unverbindliche Schätzung gemäss Art. 110 DBG. Die definitive Steuer berechnet das kantonale Steueramt.'
-                  : 'Non-binding estimate according to Art. 110 DBG. Final tax is assessed by the cantonal tax administration.'}
+                  ? 'Unverbindliche Schätzung. Die definitive Steuer berechnet das kantonale Steueramt.'
+                  : 'Non-binding estimate. Final tax is assessed by the cantonal tax administration.'}
               </p>
             </div>
           </div>

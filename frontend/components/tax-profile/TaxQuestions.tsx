@@ -137,16 +137,24 @@ export function TaxQuestions({
   // 5 & 6. Partner 2 (if married)
   const numChildren = Number(personal.children_count || personal.number_of_children || (Array.isArray(personal.children) ? personal.children.length : 0) || 0)
   const maritalStatus = String(personal.marital_status || personal.civil_status || 'single').toLowerCase()
-  const isMarried = maritalStatus === 'married' || maritalStatus === 'registered_partnership' || maritalStatus === 'verheiratet'
+  const isMarried = ['married', 'registered_partnership', 'partnership', 'verheiratet', 'eingetragene partnerschaft'].includes(maritalStatus)
+  const savedSpouseSalary = Number(income.employment_income_spouse ?? income.spouse_employment_income ?? income.salary_p2 ?? 0)
   const [spouseWorks, setSpouseWorks] = useState<string>(
-    deductions.spouse_works || (Number(income.employment_income_spouse || 0) > 0 ? 'yes' : '')
+    deductions.spouse_works || (savedSpouseSalary > 0 ? 'yes' : '')
   )
-  const [spouseSalary, setSpouseSalary] = useState<number>(Number(income.employment_income_spouse || 0))
-  const [commuteSpouse, setCommuteSpouse] = useState<string>(
-    deductions.commute_spouse !== undefined && deductions.commute_spouse !== null && Number(deductions.commute_spouse) > 0
-      ? String(deductions.commute_spouse)
-      : ''
-  )
+  const [spouseSalary, setSpouseSalary] = useState(savedSpouseSalary)
+  const [spousePillar3a, setSpousePillar3a] = useState(Number(deductions.pillar3a_spouse || 0))
+  const [spouseWork, setSpouseWork] = useState<{
+    commute_mode: string; ticket_cost: number; commute_km_one_way: number; car_reason: string;
+    working_days: number; holidays: number; home_office_days: number; meal_type: string;
+    meal_shift_days: number; has_pillar2: boolean;
+  }>({
+    commute_mode: 'pt', ticket_cost: Number(deductions.commute_spouse || 0), commute_km_one_way: 0,
+    car_reason: '', working_days: 240, holidays: 0, home_office_days: 0, meal_type: 'none',
+    meal_shift_days: 0, has_pillar2: true, ...deductions.spouse_work,
+  })
+  const updateSpouseWork = (key: string, value: string | number | boolean) =>
+    setSpouseWork(previous => ({ ...previous, [key]: value }))
 
   // 7–11. Children & Custody (ESTV KS 30) & Childcare
   const [custodyType, setCustodyType] = useState<string>(deductions.custody_type || personal.custody_type || '')
@@ -247,7 +255,9 @@ export function TaxQuestions({
   const ruleMax = (code: string, level: 'canton_rules' | 'federal_rules' = 'canton_rules') =>
     deductionRules?.[level]?.[code]?.max ?? deductionRules?.[level]?.[code]?.value ?? null
 
-  const carRatePerKm = taxYear >= 2026 ? 0.75 : 0.7
+  const commuteRules = deductionRules?.commute
+  const carRatePerKm = commuteRules ? Number(commuteRules.car_rate) : null
+  const carRateLabel = carRatePerKm === null ? '' : `CHF ${carRatePerKm.toFixed(2)} / km`
   const savedHomeOfficeDaysPerWeek = deductions.home_office_days_per_week ??
     (deductions.home_office_days ? Math.round(deductions.home_office_days / 48) : 0)
   const homeOfficeDaysTotal = deductions.home_office_days != null && homeOfficeDaysPerWeek === savedHomeOfficeDaysPerWeek
@@ -257,10 +267,12 @@ export function TaxQuestions({
   const mealDays = mealType === 'shift_meals' ? mealShiftDays : mealType === 'none' ? 0 : effectiveDays
 
   const getCommuteEstimate = () => {
-    if (commuteMode === 'bike') return 700
+    if (!commuteRules) return null
+    if (commuteMode === 'bike') return Number(commuteRules.bike)
     if (commuteMode === 'car') {
-      const annual = carRatePerKm * commuteKm * 2 * effectiveDays
-      return Math.min(Math.round(annual), cantonCode === 'ZH' ? 5200 : 3300)
+      if (!carReason) return Math.min(oevCost, Number(commuteRules.max))
+      const annual = Number(commuteRules.car_rate) * commuteKm * 2 * effectiveDays
+      return Math.min(annual, Number(commuteRules.max))
     }
     // Public-transport costs are the actual annual ticket/pass cost.  Do not
     // invent a distance-based or regional-pass estimate when no receipt was entered.
@@ -348,6 +360,9 @@ export function TaxQuestions({
         'Please state whether your partner worked (Question 5).'
       )
     }
+    if (isMarried && spouseWorks === 'yes' && spouseSalary <= 0) {
+      return isGerman ? 'Bitte gib den Nettolohn von Person 2 ein.' : 'Enter Partner 2’s net salary.'
+    }
     if (!isMarried && numChildren > 0) {
       if (!custodyType) {
         return missingHint('q07_custody', 'Bitte wähle die Sorgerechtsregelung aus (Frage 7).', 'Please select child custody type (Question 7).')
@@ -400,6 +415,7 @@ export function TaxQuestions({
     unsureDocsResolved,
     isMarried,
     spouseWorks,
+    spouseSalary,
     numChildren,
     custodyType,
     alimonyReceived,
@@ -436,10 +452,14 @@ export function TaxQuestions({
       meal_type: mealType,
       meal_shift_days: mealType === 'shift_meals' ? mealShiftDays : 0,
       has_canteen: mealType === 'cheap',
-      travel_expenses: getCommuteEstimate(),
+      travel_expenses: commuteMode === 'pt' ? oevCost : 0,
       unsure_docs_resolved: unsureDocsResolved,
       spouse_works: spouseWorks,
-      commute_spouse: isMarried && spouseWorks === 'yes' ? Number(commuteSpouse || 0) : 0,
+      ...(isMarried && spouseWorks === 'yes' ? {
+        spouse_work: spouseWork,
+        commute_spouse: spouseWork.commute_mode === 'pt' ? spouseWork.ticket_cost : 0,
+        pillar3a_spouse: spousePillar3a,
+      } : {}),
       custody_type: custodyType,
       alimony_received_flag: alimonyReceived,
       child_residence: childResidence,
@@ -551,7 +571,8 @@ export function TaxQuestions({
             <div className="flex items-center gap-2">
               <SavingsBadge amount={savingsByDed.commuting} isGerman={isGerman} />
               <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                {isGerman ? 'Abzug Arbeitsweg:' : 'Commute deduction:'} « ca. CHF {getCommuteEstimate().toLocaleString('de-CH')} »
+                {isGerman ? 'Abzug Arbeitsweg:' : 'Commute deduction:'} {getCommuteEstimate() === null
+                  ? '…' : `« ca. CHF ${Math.round(getCommuteEstimate() ?? 0).toLocaleString('de-CH')} »`}
               </span>
             </div>
           </div>
@@ -572,7 +593,7 @@ export function TaxQuestions({
             {[
               { id: 'pt', labelDe: 'ÖV', labelEn: 'Public Transit', subDe: 'Zug, Bus, Tram', subEn: 'Train, Bus, Tram', icon: Train },
               { id: 'bike', labelDe: 'Velo / E-Bike', labelEn: 'Bicycle / E-Bike', subDe: 'CHF 700 Pauschale', subEn: 'CHF 700 flat fee', icon: Bike },
-              { id: 'car', labelDe: 'Auto', labelEn: 'Car', subDe: `CHF ${carRatePerKm.toFixed(2)} / km`, subEn: `CHF ${carRatePerKm.toFixed(2)} / km`, icon: Car },
+              { id: 'car', labelDe: 'Auto', labelEn: 'Car', subDe: carRateLabel, subEn: carRateLabel, icon: Car },
               { id: 'foot', labelDe: 'Zu Fuss', labelEn: 'On Foot', subDe: 'Kein Abzug', subEn: 'No deduction', icon: Footprints },
             ].map(item => {
               const Icon = item.icon
@@ -951,28 +972,76 @@ export function TaxQuestions({
                     {isGerman ? (cardById('q05_partner2_works')?.followup_fields?.[0]?.label || 'Nettolohn Person 2 (Lohnausweis Ziffer 11)') : 'Partner 2 net salary (CHF)'}
                   </label>
                   <Input
-                    type="number"
+                    type="number" min={0}
+                    aria-label={isGerman ? 'Nettolohn Person 2' : 'Partner 2 net salary'}
                     value={spouseSalary || ''}
-                    onChange={e => setSpouseSalary(Number(e.target.value))}
+                    onChange={e => setSpouseSalary(Math.max(0, Number(e.target.value)))}
                     placeholder="CHF"
                     className="h-8 text-xs bg-white font-mono rounded-lg"
                   />
                 </div>
-                <div>
-                  <label className="font-bold text-slate-800 block mb-1">
-                    {cardTitle('q06_partner2_commute', '6.', 'Partner 2 annual commuting cost (optional)', 'Was kostet der Arbeitsweg von Person 2 pro Jahr?')}
+                <label className="grid gap-1">{isGerman ? 'Säule 3a Person 2 (CHF)' : 'Partner 2 pillar 3a (CHF)'}
+                  <Input type="number" min={0} value={spousePillar3a || ''}
+                    onChange={e => setSpousePillar3a(Math.max(0, Number(e.target.value)))} />
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={spouseWork.has_pillar2} onChange={e => updateSpouseWork('has_pillar2', e.target.checked)} />
+                  {isGerman ? 'Person 2 hat eine Pensionskasse' : 'Partner 2 has a pension fund'}
+                </label>
+                <label className="grid gap-1">{isGerman ? 'Arbeitsweg Person 2' : 'Partner 2 commute'}
+                  <select className="rounded-lg border bg-white p-2" value={spouseWork.commute_mode}
+                    onChange={e => updateSpouseWork('commute_mode', e.target.value)}>
+                    <option value="pt">{isGerman ? 'Öffentlicher Verkehr' : 'Public transport'}</option>
+                    <option value="bike">{isGerman ? 'Velo' : 'Bicycle'}</option>
+                    <option value="car">{isGerman ? 'Auto' : 'Car'}</option>
+                    <option value="foot">{isGerman ? 'Zu Fuss' : 'On foot'}</option>
+                  </select>
+                </label>
+                {['pt', 'car'].includes(spouseWork.commute_mode) && (
+                  <label className="grid gap-1">{isGerman ? 'ÖV-Kosten Person 2 pro Jahr (CHF)' : 'Partner 2 annual public transport cost (CHF)'}
+                    <Input type="number" min={0} value={spouseWork.ticket_cost || ''}
+                      onChange={e => updateSpouseWork('ticket_cost', Math.max(0, Number(e.target.value)))} />
                   </label>
-                  <Input
-                    type="number"
-                    value={commuteSpouse}
-                    onChange={e => setCommuteSpouse(e.target.value)}
-                    placeholder={isGerman ? '0' : '0'}
-                    className="h-8 text-xs bg-white font-mono rounded-lg"
-                  />
-                  {isGerman && cardById('q06_partner2_commute')?.note_empty && (
-                    <p className="text-[11px] text-slate-500 mt-1">{cardById('q06_partner2_commute')?.note_empty}</p>
-                  )}
-                </div>
+                )}
+                {spouseWork.commute_mode === 'car' && (
+                  <>
+                    <label className="grid gap-1">{isGerman ? 'Arbeitsweg Person 2 einfach (km)' : 'Partner 2 one-way commute (km)'}
+                      <Input type="number" min={0} step="any" value={spouseWork.commute_km_one_way || ''}
+                        onChange={e => updateSpouseWork('commute_km_one_way', Math.max(0, Number(e.target.value)))} />
+                    </label>
+                    <label className="grid gap-1">{isGerman ? 'Grund für das Auto (Person 2)' : 'Partner 2 reason for driving'}
+                      <select className="rounded-lg border bg-white p-2" value={spouseWork.car_reason} onChange={e => updateSpouseWork('car_reason', e.target.value)}>
+                        <option value="">{isGerman ? 'Kein Ausnahmegrund (ÖV-Kosten)' : 'No exception (public transport cost)'}</option>
+                        <option value="noov">{isGerman ? 'Kein ÖV vorhanden' : 'No public transport'}</option>
+                        <option value="time">{isGerman ? 'Über 1 Std. Zeitersparnis' : 'More than 1 hour saved'}</option>
+                        <option value="employer">{isGerman ? 'Vom Arbeitgeber verlangt' : 'Required by employer'}</option>
+                        <option value="health">{isGerman ? 'Gesundheit (Arztzeugnis)' : 'Medical reason (certificate)'}</option>
+                      </select>
+                    </label>
+                  </>
+                )}
+                <label className="grid gap-1">{isGerman ? 'Mittagsverpflegung Person 2' : 'Partner 2 lunch'}
+                  <select className="rounded-lg border bg-white p-2" value={spouseWork.meal_type} onChange={e => updateSpouseWork('meal_type', e.target.value)}>
+                    <option value="none">{isGerman ? 'Zu Hause / kein Abzug' : 'At home / no deduction'}</option>
+                    <option value="out">{isGerman ? 'Auswärts, selbst bezahlt' : 'Away from home, self-funded'}</option>
+                    <option value="cheap">{isGerman ? 'Kantine / Lunch-Checks' : 'Canteen / lunch vouchers'}</option>
+                    {cantonCode === 'ZH' && <option value="shift_meals">{isGerman ? 'Schicht- oder Nachtarbeit' : 'Shift or night work'}</option>}
+                  </select>
+                </label>
+                {([
+                  ['working_days', 'Arbeitstage Person 2', 'Partner 2 workdays', 240],
+                  ['holidays', 'Ferientage Person 2', 'Partner 2 vacation days', 240],
+                  ['home_office_days', 'Homeoffice-Tage Person 2', 'Partner 2 remote-work days', 240],
+                  ...(spouseWork.meal_type === 'shift_meals'
+                    ? [['meal_shift_days', 'Schichttage Person 2', 'Partner 2 documented shift days', 366] as const]
+                    : []),
+                ] as const).map(([key, de, en, max]) => (
+                  <label className="grid gap-1" key={key}>{isGerman ? de : en}
+                    <Input type="number" min={0} max={max} step={1} value={spouseWork[key]}
+                      onChange={e => updateSpouseWork(key, Math.min(max, Math.max(0, Math.trunc(Number(e.target.value)))))} />
+                  </label>
+                ))}
+                <p className="sm:col-span-2 text-slate-600">{isGerman ? 'Die übrigen Berufskosten für Person 2 werden aus dem Nettolohn berechnet.' : 'Other work expenses for Partner 2 are calculated from their net salary.'}</p>
               </div>
             )}
           </CardContent>

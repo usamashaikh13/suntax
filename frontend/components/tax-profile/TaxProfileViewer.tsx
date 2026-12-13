@@ -109,6 +109,11 @@ export function TaxProfileViewer({
   }, [profile]);
 
   const pData = (localProfile.personal_data || {}) as Record<string, any>;
+  const isMarried = ['married', 'registered_partnership', 'partnership', 'verheiratet', 'eingetragene partnerschaft']
+    .includes(String(pData.marital_status || pData.civil_status || '').toLowerCase());
+  const children = Array.isArray(pData.children) ? pData.children : [];
+  const childCount = Math.max(children.length, Math.min(50, Number(pData.children_count ?? pData.number_of_children ?? 0) || 0));
+  const childEntries: Array<Record<string, any>> = Array.from({length: childCount}, (_, index) => children[index] || {});
   const incData = (localProfile.income_data || localProfile.income || {}) as Record<string, any>;
   const wData = (localProfile.wealth_data || localProfile.wealth || {}) as Record<string, any>;
   const dedData = (localProfile.deductions_data || localProfile.deductions || {}) as Record<string, any>;
@@ -180,6 +185,18 @@ export function TaxProfileViewer({
     }
     if (ahv && !isValidAhv(ahv)) {
       toast({ title: isGerman ? 'AHV-Nummer prüfen' : 'Check AHV number', description: isGerman ? 'Die AHV-Nummer muss mit 756 beginnen und eine gültige Prüfziffer haben.' : 'The AHV number must start with 756 and have a valid checksum.', variant: 'destructive' });
+      return;
+    }
+    if (isMarried && ((pData.spouse_ahv_number && !isValidAhv(pData.spouse_ahv_number)) ||
+      (pData.spouse_date_of_birth && !isValidAdultDate(parseDateParts(pData.spouse_date_of_birth))))) {
+      toast({ title: isGerman ? 'Angaben von Person 2 prüfen' : 'Check Partner 2 details',
+        description: isGerman ? 'Prüfe die AHV-Nummer und das Geburtsdatum.' : 'Check the AHV number and date of birth.',
+        variant: 'destructive' });
+      return;
+    }
+    if (childEntries.some(child => child.birth_year != null && (!Number.isInteger(child.birth_year) ||
+      child.birth_year < 1900 || child.birth_year > taxYear))) {
+      toast({ title: isGerman ? 'Geburtsjahr der Kinder prüfen' : 'Check the children’s birth years', variant: 'destructive' });
       return;
     }
     const personalData = dateSupplied
@@ -348,6 +365,54 @@ export function TaxProfileViewer({
         </CardContent>
       </Card>
 
+      {isMarried && (
+        <Card className="border-[#ECE8DF] bg-white rounded-2xl">
+          <CardHeader><CardTitle className="text-sm">{isGerman ? 'Person 2' : 'Partner 2'}</CardTitle></CardHeader>
+          <CardContent className="grid gap-3 text-xs sm:grid-cols-2">
+            {([
+              ['spouse_first_name', 'Vorname Person 2', 'Partner 2 first name', 'text'],
+              ['spouse_last_name', 'Nachname Person 2', 'Partner 2 last name', 'text'],
+              ['spouse_ahv_number', 'AHV-Nummer Person 2', 'Partner 2 AHV number', 'text'],
+              ['spouse_date_of_birth', 'Geburtsdatum Person 2', 'Partner 2 date of birth', 'date'],
+            ] as const).map(([key, de, en, type]) => {
+              const date = parseDateParts(pData.spouse_date_of_birth);
+              const value = type === 'date' && date.year ? `${date.year}-${date.month}-${date.day}` : pData[key] || '';
+              return (
+                <label className="grid gap-1" key={key}>{isGerman ? de : en}
+                  <Input type={type} value={value}
+                    onChange={e => updateSectionField('personal_data', key, e.target.value)} />
+                </label>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
+      {childEntries.length > 0 && (
+        <Card className="border-[#ECE8DF] bg-white rounded-2xl">
+          <CardHeader><CardTitle className="text-sm">{isGerman ? 'Kinder' : 'Children'}</CardTitle></CardHeader>
+          <CardContent className="space-y-4 text-xs">
+            {childEntries.map((child, index) => {
+              const updateChild = (key: string, value: string | number | null) =>
+                updateSectionField('personal_data', 'children',
+                  childEntries.map((entry, i) => i === index ? { ...entry, [key]: value } : entry));
+              return (
+                <div className="grid gap-3 sm:grid-cols-2" key={index}>
+                  <label className="grid gap-1">{isGerman ? `Name Kind ${index + 1}` : `Child ${index + 1} name`}
+                    <Input value={child.name ?? [child.first_name, child.last_name].filter(Boolean).join(' ')}
+                      onChange={e => updateChild('name', e.target.value)} />
+                  </label>
+                  <label className="grid gap-1">{isGerman ? `Geburtsjahr Kind ${index + 1}` : `Child ${index + 1} birth year`}
+                    <Input type="number" min={1900} max={taxYear} step={1}
+                      value={child.birth_year !== undefined ? child.birth_year ?? '' : parseDateParts(child.date_of_birth).year}
+                      onChange={e => updateChild('birth_year', e.target.value ? Number(e.target.value) : null)} />
+                  </label>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* ── 1. Lohn & weitere Einkünfte ── */}
         <Card className="border-[#ECE8DF] bg-white rounded-2xl shadow-xs">
@@ -364,19 +429,26 @@ export function TaxProfileViewer({
           </CardHeader>
           <CardContent className="pt-4 space-y-3 text-xs">
             <div>
-              <label className="text-slate-700 font-semibold block mb-1">
+              <label htmlFor="primary-net-salary" className="text-slate-700 font-semibold block mb-1">
                 {isGerman ? 'Haupterwerb Nettolohn (Lohnausweis Ziffer 11)' : 'Primary Employment Net Salary (Box 11)'}
               </label>
               <Input
+                id="primary-net-salary"
                 type="number"
-                value={incData.net_salary || incData.employment_income || ''}
+                step={1}
+                value={incData.net_salary ?? incData.net_employment_income ?? ''}
                 onChange={(e) => {
-                  updateSectionField('income_data', 'net_salary', parseFloat(e.target.value) || 0)
+                  updateSectionField('income_data', 'net_salary', Math.round(Number(e.target.value) || 0))
                   updateSectionField('income_data', 'net_salary_source', 'manual')
                 }}
                 className="h-8 text-xs font-semibold rounded-lg"
-                placeholder="CHF 0.00"
+                placeholder="CHF 0"
               />
+              {incData.employment_records?.length > 0 && incData.net_salary == null && incData.net_employment_income == null && (
+                <p className="mt-1 text-xs text-amber-800">
+                  {isGerman ? 'Bestätige Ziffer 11 im Lohnausweis oder gib den Nettolohn hier ein.' : 'Confirm Box 11 on the salary certificate or enter net salary here.'}
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2">

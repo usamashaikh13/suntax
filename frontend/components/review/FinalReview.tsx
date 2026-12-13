@@ -112,10 +112,10 @@ const ANNEX_TITLES_EN: Record<string, string> = {
 };
 
 const getConfirmationTextDe = () =>
-  `Gemäss Art. 110 DBG (schweizerisches Selbstdeklarationsprinzip) habe ich meine Steuererklärung sorgfältig überprüft und bestätige, dass alle gemachten Angaben vollständig, wahrheitsgetreu und belegt sind. Ich nehme zur Kenntnis, dass die Steuerberechnung von ${BRAND.name} eine unverbindliche Schätzung (« ca. CHF … ») darstellt und die rechtsgültige Veranlagung ausschliesslich durch das kantonale Steueramt erfolgt.`;
+  `Ich habe meine Steuererklärung sorgfältig überprüft und bestätige, dass alle gemachten Angaben vollständig, wahrheitsgetreu und belegt sind. Ich nehme zur Kenntnis, dass die Steuerberechnung von ${BRAND.name} eine unverbindliche Schätzung (« ca. CHF … ») darstellt und die rechtsgültige Veranlagung ausschliesslich durch das kantonale Steueramt erfolgt.`;
 
 const getConfirmationTextEn = () =>
-  `Pursuant to Art. 110 DBG (Swiss principle of self-declaration), I have carefully reviewed my tax return and confirm that all details provided are complete, truthful, and substantiated. I acknowledge that the tax calculation by ${BRAND.name} represents a non-binding estimate ("approx. CHF ...") and that the legally binding assessment is issued exclusively by the cantonal tax authority.`;
+  `I have carefully reviewed my tax return and confirm that all details provided are complete, truthful, and substantiated. I acknowledge that the tax calculation by ${BRAND.name} represents a non-binding estimate ("approx. CHF ...") and that the legally binding assessment is issued exclusively by the cantonal tax authority.`;
 
 export function FinalReview({
   taxReturn,
@@ -148,6 +148,7 @@ export function FinalReview({
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [receiptCheck, setReceiptCheck] = useState<any>(null);
+  const [filingGuide, setFilingGuide] = useState<Awaited<ReturnType<typeof api.taxEngine.getFilingGuide>> | null>(null);
   const [cantonAvailable, setCantonAvailable] = useState<boolean>(true);
 
   const CONFIRMATION_TEXT = isGerman ? getConfirmationTextDe() : getConfirmationTextEn();
@@ -172,6 +173,24 @@ export function FinalReview({
       .then(res => setCantonAvailable(Boolean(res?.is_available)))
       .catch(() => {});
   }, [taxReturn.id, taxReturn.canton_code, taxReturn.tax_year]);
+
+  useEffect(() => {
+    let active = true;
+    setFilingGuide(null);
+    api.taxEngine.getFilingGuide(taxReturn.id)
+      .then(guide => { if (active) setFilingGuide(guide); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [taxReturn.id, isPaid]);
+
+  const copyFilingValue = async (value: number) => {
+    try {
+      await navigator.clipboard.writeText(String(value));
+      toast({ title: isGerman ? 'Betrag kopiert' : 'Amount copied' });
+    } catch {
+      toast({ title: isGerman ? 'Kopieren fehlgeschlagen' : 'Could not copy amount', variant: 'destructive' });
+    }
+  };
 
   const isReady = Boolean(profile && calculation);
   const isAlreadyConfirmed =
@@ -480,8 +499,8 @@ export function FinalReview({
       toast({
         title: isGerman ? 'Steuererklärung erfolgreich bestätigt!' : 'Tax return successfully confirmed!',
         description: isGerman
-          ? 'Dein Dossier wurde finalisiert und für den Postversand freigegeben.'
-          : 'Your dossier has been finalized and ready for filing.',
+          ? 'Dein Dossier wurde finalisiert und steht zum Download bereit.'
+          : 'Your dossier has been finalized and is ready to download.',
       });
       setShowConfirmDialog(false);
       onConfirm?.();
@@ -540,12 +559,12 @@ export function FinalReview({
               <h4 className="text-sm font-bold text-emerald-950">
                 {taxReturn.status === 'submitted'
                   ? (isGerman ? 'Übermittlung vorbereitet – Kantonseingang nicht bestätigt' : 'Transmission prepared — canton receipt not confirmed')
-                  : (isGerman ? 'Steuerdossier bereit für Download & Postversand' : 'Tax dossier ready for download & postal filing')}
+                  : (isGerman ? 'Steuerdossier bereit zum Download' : 'Tax dossier ready to download')}
               </h4>
               <p className="text-xs text-emerald-800">
                 {isGerman
-                  ? `Bestätigt am ${taxReturn.confirmed_at ? formatDate(taxReturn.confirmed_at) : 'kürzlich'} gemäss Art. 110 DBG.`
-                  : `Confirmed on ${taxReturn.confirmed_at ? formatDate(taxReturn.confirmed_at) : 'recently'} pursuant to Art. 110 DBG.`}
+                  ? `Bestätigt am ${taxReturn.confirmed_at ? formatDate(taxReturn.confirmed_at) : 'kürzlich'}.`
+                  : `Confirmed on ${taxReturn.confirmed_at ? formatDate(taxReturn.confirmed_at) : 'recently'}.`}
               </p>
               {savingsAnalysis && (
                 <p data-testid="post-submit-savings" className="text-xs font-bold text-[#1E7B52] mt-1">
@@ -570,7 +589,7 @@ export function FinalReview({
               className="text-xs bg-[#1E7B52] hover:bg-[#165C3D] text-white font-bold shadow-xs flex items-center gap-1.5 rounded-xl h-10 px-4"
             >
               <Download className="h-4 w-4" />
-              {isGerman ? 'Steuererklärung PDF für Postversand' : 'Tax return PDF for postal filing'}
+              {isGerman ? 'Ausfüllhilfe als PDF' : 'Filing guide PDF'}
             </Button>
             <Button
               size="sm"
@@ -812,63 +831,53 @@ export function FinalReview({
             <Printer className="h-4 w-4 text-[#1E7B52]" />
             <span>
               {isGerman
-                ? 'Einreichung per Postversand'
-                : 'Postal filing'}
+                ? 'PDF nach der Zahlung'
+                : 'PDF after payment'}
             </span>
           </CardTitle>
           <CardDescription className="text-xs text-slate-500">
             {isGerman
-                ? `Eine direkte elektronische Übermittlung an das Zürcher Steueramt ist in dieser Staging-Umgebung nicht verfügbar. Verwende das heruntergeladene Dossier nur gemäss den Anweisungen des Steueramts.`
-                : `Direct electronic transmission to the Zurich tax authority is not available in this staging environment. Use the downloaded dossier only as instructed by the tax authority.`}
+                ? `Du erhältst eine Ausfüllhilfe als PDF. Übertrage die Angaben in das amtliche Formular oder die Steuersoftware deines Kantons. Reiche die Ausfüllhilfe nicht beim Steueramt ein.`
+                : `You receive a PDF filing guide. Transfer the figures to your canton’s official form or tax software. Do not submit the filing guide to the tax office.`}
           </CardDescription>
         </CardHeader>
 
         <CardContent className="pt-4 space-y-4 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
-              <span className="font-bold text-slate-900 block">
-                {isGerman ? '1. PDF herunterladen' : '1. Download PDF'}
-              </span>
-              <p className="text-[11px] text-slate-500">
-                {isGerman
-                  ? 'Lade die fertig aufbereitete Steuererklärung mit allen Ziffern herunter.'
-                  : 'Download the completed tax form containing all extracted boxes.'}
-              </p>
+          {isPaid && filingGuide && filingGuide.rows.length > 0 && (
+            <div className="space-y-3">
+              {[...new Set(filingGuide.rows.map(row => row.page))].map(page => (
+                <section key={page} className="rounded-lg border border-slate-200 p-3">
+                  <h4 className="font-semibold">{isGerman ? `Hauptformular, Seite ${page}` : `Main form, page ${page}`}</h4>
+                  <ul className="divide-y divide-slate-100">
+                    {filingGuide.rows.filter(row => row.page === page).map(row => (
+                      <li key={row.number} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                        <span>{row.number} · {isGerman ? row.de : row.en}</span>
+                        <span className="flex flex-wrap gap-2">
+                          {([
+                            ['', row.amount],
+                            [isGerman ? 'Kanton' : 'Canton', row.canton],
+                            [isGerman ? 'Bund' : 'Federal', row.federal],
+                          ] as const).map(([label, value]) => value != null && (
+                            <Button key={label} variant="outline" size="sm" onClick={() => copyFilingValue(value)}
+                              aria-label={isGerman ? `Ziffer ${row.number} ${label} kopieren` : `Copy field ${row.number} ${label}`}>
+                              {label ? `${label} · ` : ''}{formatCurrency(value)} · {isGerman ? 'Kopieren' : 'Copy'}
+                            </Button>
+                          ))}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+              {filingGuide.source && (
+                <a className="inline-flex items-center gap-1 text-emerald-800 underline" href={filingGuide.source}
+                  target="_blank" rel="noreferrer">
+                  {isGerman ? 'Amtliches Referenzformular' : 'Official reference form'}
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
             </div>
-            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
-              <span className="font-bold text-slate-900 block">
-                {isGerman ? '2. Unterschreiben' : '2. Sign Document'}
-              </span>
-              <p className="text-[11px] text-slate-500">
-                {isGerman
-                  ? 'Drucke das Dokument aus und unterzeichne es auf der Schlussseite.'
-                  : 'Print the dossier and sign the declaration page.'}
-              </p>
-            </div>
-            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
-              <span className="font-bold text-slate-900 block">
-                {isGerman ? '3. Per Post absenden' : '3. Mail by Post'}
-              </span>
-              <p className="text-[11px] text-slate-500">
-                {isGerman
-                  ? `Zusammen mit dem Original-Lohnausweis an das Steueramt ${taxReturn.municipality_name} senden.`
-                  : `Send along with original salary slips to the municipal tax office of ${taxReturn.municipality_name}.`}
-              </p>
-            </div>
-          </div>
-
-          {/* Explicit disclaimer confirming SunTax does NOT transmit automatically to the tax authority */}
-          <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200/80 text-[11px] text-amber-900 space-y-1">
-            <span className="font-bold flex items-center gap-1.5 text-amber-950">
-              <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-              {isGerman ? 'Wichtiger rechtlicher Hinweis zur Einreichung:' : 'Important legal notice regarding submission:'}
-            </span>
-            <p className="leading-relaxed">
-              {isGerman
-                ? `${BRAND.name} erstellt ein persönliches Dossier für deine Prüfung. Die Steuererklärung wird von uns NICHT elektronisch an das Steueramt übertragen. Prüfe vor dem Versand die aktuellen Anweisungen deiner Wohngemeinde und nutze bei Bedarf deren Formular.`
-                : `${BRAND.name} prepares a personal dossier for your review. We do NOT automatically transmit your tax return to the tax authority. Before filing, check your municipality's current instructions and use its form where required.`}
-            </p>
-          </div>
+          )}
 
           <div className="flex flex-wrap gap-3 pt-2">
             <Button
@@ -1113,6 +1122,12 @@ export function FinalReview({
               <span className="text-xl font-black text-slate-900 font-mono">CHF 39.00</span>
             </div>
 
+            <p className="text-xs text-slate-600">
+              {isGerman
+                ? `PDF für Kanton ${taxReturn.canton_code}: Ausfüllhilfe zur Übertragung in das amtliche Formular.`
+                : `PDF for Canton ${taxReturn.canton_code}: a guide for entering your figures on the official form.`}
+            </p>
+
             {/* Active Provider Session or Method Selector */}
             {activeGateway ? (
               <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-200 space-y-3 text-xs">
@@ -1310,7 +1325,7 @@ export function FinalReview({
         </div>
       )}
 
-      {/* ── CONFIRM DIALOG MODAL (Art. 110 DBG) ── */}
+      {/* ── CONFIRM DIALOG MODAL ── */}
       {showConfirmDialog && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4 border border-slate-200">
@@ -1322,8 +1337,8 @@ export function FinalReview({
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
               {isGerman
-                ? 'Möchtest du diese Steuererklärung verbindlich abschliessen? Nach der Bestätigung werden die Berechnungen gemäss Art. 110 DBG unwiderruflich verankert und für den Postversand freigegeben.'
-                : 'Do you want to definitively lock this tax declaration? After confirmation, numbers are irrevocably committed under Art. 110 DBG and cleared for filing.'}
+                ? 'Möchtest du diese Steuererklärung verbindlich abschliessen? Nach der Bestätigung steht das Dossier zum Download bereit.'
+                : 'Do you want to definitively lock this tax declaration? After confirmation, the dossier will be available to download.'}
             </p>
 
             {currentUser?.totp_enabled && (

@@ -543,7 +543,7 @@ export default function ProfilePage() {
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-900">{isGerman ? 'Deklarationsprinzip' : 'Declaration Principle'}</span>
                     <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-800 border-emerald-300">
-                      Art. 110 DBG
+                      Art. 124 DBG
                     </Badge>
                   </div>
                   <p className="text-[11px] text-slate-500">

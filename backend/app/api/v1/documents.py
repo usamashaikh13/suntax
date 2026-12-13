@@ -45,6 +45,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db, set_rls_user_id
 from app.core.security import get_current_user
+from app.core.rate_limits import route_limit
+from app.services.document_scan import scan_document
 from app.models.audit_log import AuditLog
 from app.models.document import Document
 from app.models.tax_return import TaxReturn
@@ -98,54 +100,19 @@ def _compute_sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def detect_mime(data: bytes, filename: str = "", content_type: str = "") -> str:
-    """Accurately identify MIME type from magic bytes, filename, or content-type."""
+def detect_mime(data: bytes) -> str:
+    """Identify supported uploads from their file signatures."""
     if data.startswith(b"%PDF-"):
         return "application/pdf"
     if data.startswith(b"\xff\xd8\xff"):
         return "image/jpeg"
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
-    if data.startswith((b"II*\x00", b"MM\x00*")):
-        return "image/tiff"
-    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    if len(data) >= 12 and data[4:8] == b"ftyp":
-        brand = data[8:12]
-        if brand in (b"heic", b"heix", b"hevc", b"heim", b"heis", b"mif1", b"msf1"):
+    if len(data) >= 16 and data[4:8] == b"ftyp":
+        box_size = int.from_bytes(data[:4], "big")
+        brands = [data[8:12], *(data[i:i + 4] for i in range(16, min(box_size, len(data)), 4))]
+        if box_size >= 16 and any(brand in (b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis") for brand in brands):
             return "image/heic"
-        return "image/heif"
-
-    # Try libmagic if installed
-    try:
-        import magic as _magic_lib
-        detected = _magic_lib.from_buffer(data, mime=True)
-        if detected in settings.ALLOWED_MIME_TYPES:
-            return detected
-    except Exception:
-        pass
-
-    # Extension check
-    fn = filename.lower()
-    if fn.endswith((".jpg", ".jpeg")):
-        return "image/jpeg"
-    if fn.endswith(".png"):
-        return "image/png"
-    if fn.endswith(".pdf"):
-        return "application/pdf"
-    if fn.endswith(".webp"):
-        return "image/webp"
-    if fn.endswith((".tif", ".tiff")):
-        return "image/tiff"
-    if fn.endswith(".heic"):
-        return "image/heic"
-    if fn.endswith(".heif"):
-        return "image/heif"
-
-    ct = (content_type or "").lower()
-    if ct in settings.ALLOWED_MIME_TYPES:
-        return ct
-
     return "application/octet-stream"
 
 
@@ -468,15 +435,15 @@ def _attach_reviews(data: dict, conf: dict) -> None:
     data["_reviews"] = reviews
 
 
-def _validate_mime(content_type: str, file_bytes: bytes, filename: str = "") -> str:
+def _validate_mime(file_bytes: bytes) -> str:
     """Validate MIME type against allowed list."""
-    detected = detect_mime(file_bytes[:4096], filename=filename, content_type=content_type)
+    detected = detect_mime(file_bytes[:4096])
     if detected not in settings.ALLOWED_MIME_TYPES:
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             detail=(
                 f"File format '{detected}' is not supported. "
-                "Accepted formats: PDF, JPG, JPEG, PNG, WEBP, TIFF, HEIC, HEIF."
+                "Accepted formats: PDF, JPG, PNG, HEIC."
             ),
         )
     return detected
@@ -523,7 +490,9 @@ async def _process_locally(document: Document, db: AsyncSession) -> None:
     status_code=status.HTTP_202_ACCEPTED,
     summary="Upload one or more documents for processing",
 )
+@route_limit(lambda: settings.RATE_LIMIT_UPLOAD)
 async def upload_documents(
+    request: Request,
     background_tasks: BackgroundTasks,
     files: List[UploadFile] = File(..., description="One or more files to upload"),
     tax_return_id: Optional[str] = Query(
@@ -563,11 +532,13 @@ async def upload_documents(
                 detail="Cannot upload documents to a confirmed tax return. Reopen the tax return first.",
             )
 
-    responses: List[DocumentUploadResponse] = []
-    doc_ids_to_process: List[str] = []
+    if len(files) > settings.MAX_FILES_PER_UPLOAD:
+        raise HTTPException(status_code=413, detail="Too many files in one upload.")
+
+    validated_files = []
 
     for file in files:
-        file_bytes = await file.read()
+        file_bytes = await file.read(settings.max_upload_size_bytes + 1)
 
         if len(file_bytes) > settings.max_upload_size_bytes:
             raise HTTPException(
@@ -583,7 +554,26 @@ async def upload_documents(
                 detail=f"File '{file.filename}' is empty.",
             )
 
-        detected_mime = _validate_mime(file.content_type or "", file_bytes, filename=file.filename or "")
+        detected_mime = _validate_mime(file_bytes)
+        scan_result = await scan_document(file_bytes)
+        if scan_result in ("infected", "unavailable"):
+            db.add(AuditLog(
+                user_id=str(current_user.id),
+                action=f"document.scan.{scan_result}",
+                resource_type="document",
+                success=False,
+            ))
+            await db.commit()
+            if scan_result == "infected":
+                raise HTTPException(status_code=422, detail="Die Datei wurde aus Sicherheitsgründen abgelehnt.")
+            raise HTTPException(status_code=503, detail="Die Sicherheitsprüfung ist vorübergehend nicht verfügbar.")
+        validated_files.append((file, detected_mime))
+        await file.seek(0)
+
+    responses: List[DocumentUploadResponse] = []
+    doc_ids_to_process: List[str] = []
+    for file, detected_mime in validated_files:
+        file_bytes = await file.read(settings.max_upload_size_bytes + 1)
         sha256 = _compute_sha256(file_bytes)
 
         dup_result = await db.execute(
@@ -597,7 +587,7 @@ async def upload_documents(
 
         doc_id = str(uuid_mod.uuid4())
         ext = mimetypes.guess_extension(detected_mime) or ""
-        storage_key = f"users/{current_user.id}/{doc_id}/{file.filename or f'document{ext}'}"
+        storage_key = f"users/{current_user.id}/{doc_id}/document{ext}"
 
         try:
             await storage.upload_file(file_bytes, storage_key, detected_mime)
@@ -951,14 +941,14 @@ async def review_document(
     if payload.fields:
         for k, v in payload.fields.items():
             current_data[k] = v
-            rev = current_reviews.get(k, {})
+            rev = dict(current_reviews.get(k) or {})
             rev["value"] = v
             rev["status"] = "edited"
             current_reviews[k] = rev
 
     if payload.field_statuses:
         for k, st in payload.field_statuses.items():
-            rev = current_reviews.get(k, {"value": current_data.get(k)})
+            rev = dict(current_reviews.get(k) or {"value": current_data.get(k)})
             rev["status"] = st
             current_reviews[k] = rev
 
@@ -973,8 +963,11 @@ async def review_document(
         )
         profile = profile_res.scalar_one_or_none()
         if profile:
-            await document_pipeline_service.apply_approved_fields_to_profile(doc, profile, db)
+            applied = await document_pipeline_service.apply_approved_fields_to_profile(doc, profile, db)
+            if not applied:
+                raise HTTPException(status_code=422, detail="No confirmed fields could be transferred.")
             try:
+                await set_rls_user_id(db, current_user.id)
                 tr_res = await db.execute(select(TaxReturn).where(TaxReturn.id == str(doc.tax_return_id)))
                 tr = tr_res.scalar_one_or_none()
                 if tr:
@@ -984,9 +977,10 @@ async def review_document(
                 logger.warning("Could not auto-recalculate after review apply: %s", exc)
     else:
         db.add(doc)
+        await db.flush()
+        await db.refresh(doc)
         await db.commit()
 
-    await db.refresh(doc)
     return DocumentResponse.model_validate(doc)
 
 
@@ -1022,7 +1016,10 @@ async def apply_document(
         )
 
     applied = await document_pipeline_service.apply_approved_fields_to_profile(doc, profile, db)
+    if not applied:
+        return {"message": "No confirmed fields could be transferred.", "applied_fields": []}
     try:
+        await set_rls_user_id(db, current_user.id)
         tr_res = await db.execute(select(TaxReturn).where(TaxReturn.id == str(doc.tax_return_id)))
         tr = tr_res.scalar_one_or_none()
         if tr:

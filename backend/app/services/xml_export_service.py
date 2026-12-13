@@ -17,7 +17,7 @@ import urllib.request
 import urllib.response
 import xml.dom.minidom
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -32,6 +32,20 @@ SCHEMAS_DIR = Path(__file__).resolve().parents[1] / "schemas" / "ech0119"
 
 _IMAGE_MIMES = {"image/jpeg", "image/jpg", "image/png", "image/tiff", "image/tif", "image/webp"}
 _IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}
+
+
+# eCH-0119 V4.0.0, table 8. These standard codes use documentCanton CH.
+_ATTACHMENT_CODES = {
+    "salary_certificate": "015", "lohnausweis": "015",
+    "pillar3a": "020", "säule 3a bescheinigung": "020", "säule-3a-bescheinigung": "020",
+    "bank_statement": "021", "kontoauszug": "021", "bankauszug": "021",
+    "mortgage": "022", "hypothek": "022",
+    "insurance": "024", "health_insurance": "024", "krankenkasse": "024",
+}
+
+
+def _first_reported(*values: Any) -> Any:
+    return next((value for value in values if value is not None and value != ""), None)
 
 
 def _detect_mime_type(doc: Any, filename: str) -> str:
@@ -467,8 +481,7 @@ class Ech0119ExportService:
                     f"Provided: '{raw_ahv2_check or ''}'."
                 )
 
-        now = datetime.now()
-        transaction_date = now.strftime("%Y-%m-%dT%H:%M:%S+01:00")
+        transaction_date = datetime.now(timezone.utc).isoformat(timespec="seconds")
         transaction_number = f"{tx_prefix}-{tax_year}-{tr_id[:8].upper()}"
 
         # ── XML ROOT & NAMESPACES ─────────────────────────────────────────────
@@ -504,11 +517,11 @@ class Ech0119ExportService:
             return el
 
         def _pair(parent: ET.Element, cantonal_val: Any, federal_val: Any) -> None:
-            """Write mandatory cantonal and federal tax amount pair."""
-            c_val = _num(cantonal_val)
-            f_val = _num(federal_val)
-            _sub(parent, "cantonalTax", c_val)
-            _sub(parent, "federalTax", f_val)
+            """Write each known amount independently, preserving explicitly entered zero."""
+            if cantonal_val not in (None, ""):
+                _sub(parent, "cantonalTax", _num(cantonal_val))
+            if federal_val not in (None, ""):
+                _sub(parent, "federalTax", _num(federal_val))
 
         # ── 1. HEADER ─────────────────────────────────────────────────────────
         header = _sub(root, "header")
@@ -528,8 +541,8 @@ class Ech0119ExportService:
 
             doc_type = getattr(doc, "document_type", None) or (doc.get("document_type") if isinstance(doc, dict) else "Beleg")
             doc_id_el = _sub(att, "documentIdentification")
-            _sub(doc_id_el, "documentCanton", canton_code)
-            _sub(doc_id_el, "documentType", doc_type)
+            _sub(doc_id_el, "documentCanton", "CH")
+            _sub(doc_id_el, "documentType", _ATTACHMENT_CODES.get(str(doc_type).strip().casefold(), "999"))
 
             _sub(att, "title", norm_filename)
             _sub(att, "documentFormat", doc_format)
@@ -551,30 +564,13 @@ class Ech0119ExportService:
         # Page 1: Personal Data Partner 1
         p1 = _sub(main_form, "personDataPartner1")
         p1_id = _sub(p1, "partnerPersonIdentification")
-        user_obj = getattr(tax_return, "__dict__", {}).get("user")
-        user_name = (getattr(user_obj, "full_name", "") or "").strip() if user_obj else ""
-        taxpayer_raw = (getattr(tax_return, "taxpayer_name", "") or "").strip() or user_name
-
-        last_name = pd.get("last_name") or pd.get("official_name")
-        first_name = pd.get("first_name")
+        last_name = str(pd.get("last_name") or pd.get("official_name") or "").strip()
+        first_name = str(pd.get("first_name") or "").strip()
         if not last_name or not first_name:
-            full = pd.get("name") or taxpayer_raw
-            if full and " " in full.strip():
-                parts = full.strip().split(maxsplit=1)
-                first_name = first_name or parts[0]
-                last_name = last_name or parts[1]
-            elif full:
-                first_name = first_name or full.strip()
-                last_name = last_name or full.strip()
+            raise ValueError("Enter the taxpayer's first and last names before exporting XML.")
 
-        if not last_name or not first_name:
-            raise ValueError(
-                "Taxpayer officialName and firstName must be provided before generating eCH-0119 XML filing data. "
-                "No fabricated default names are permitted."
-            )
-
-        _sub(p1_id, "officialName", str(last_name).strip())
-        _sub(p1_id, "firstName", str(first_name).strip())
+        _sub(p1_id, "officialName", last_name)
+        _sub(p1_id, "firstName", first_name)
         _sub(p1_id, "sex", _parse_sex_code(pd.get("sex") or pd.get("gender")))
 
         dob = _val(pd.get("date_of_birth") or pd.get("birth_date") or "")
@@ -586,19 +582,6 @@ class Ech0119ExportService:
             _sub_ns(dob_el, NS_0044, "yearMonthDay", dob)
 
         raw_ahv = pd.get("ahv_number") or pd.get("vn")
-        if not raw_ahv and doc_list:
-            for d in doc_list:
-                dex = getattr(d, "extracted_data", None) or (d.get("extracted_data") if isinstance(d, dict) else None)
-                if isinstance(dex, str):
-                    try:
-                        import json
-                        dex = json.loads(dex)
-                    except Exception:
-                        dex = {}
-                if isinstance(dex, dict) and dex.get("ahv_number"):
-                    raw_ahv = dex.get("ahv_number")
-                    break
-
         if not raw_ahv:
             raise ValueError(
                 "Taxpayer AHV number (vn) is required under eCH-0119 before generating XML filing data. "
@@ -730,30 +713,35 @@ class Ech0119ExportService:
         # ── REVENUE (Page 2) ──────────────────────────────────────────────────
         revenue = _sub(main_form, "revenue")
         emp_rev = _sub(revenue, "employedMainRevenue")
-        # Keep the eCH revenue value consistent with the tax engine: when a
-        # Lohnausweis Ziffer 11 value is available, it is the net salary used
-        # for this supported employee flow. Gross values remain a fallback for
-        # older/manual profiles that do not contain a net amount.
-        salary_p1 = _num(
-            inc.get("net_salary")
-            or inc.get("net_employment_income")
-            or inc.get("employment_income")
-            or inc.get("gross_salary")
-            or inc.get("salary_p1")
-            or inc.get("total_employment_income")
-            or 0
-        )
-        _sub(emp_rev, "partner1Amount", salary_p1)
-        if is_married:
-            salary_p2 = _num(inc.get("salary_p2") or pd2.get("salary") or inc.get("employment_income_spouse") or 0)
-            if salary_p2 > 0:
-                _sub(emp_rev, "partner2Amount", salary_p2)
-        else:
-            salary_p2 = 0
+        reported_salary = inc.get("net_salary")
+        if reported_salary is None:
+            reported_salary = inc.get("net_employment_income")
+        if reported_salary is None and not inc.get("employment_records"):
+            reported_salary = inc.get("total_employment_income") or inc.get("gross_salary") or inc.get("employment_income") or inc.get("salary_p1")
+        salary_p1 = _num(reported_salary)
+        if reported_salary is not None:
+            _sub(emp_rev, "partner1Amount", salary_p1)
 
-        sec_income = _num(inc.get("securities_income") or inc.get("interest_dividends") or inc.get("dividend_income") or inc.get("dividends") or inc.get("interest_income") or wealth.get("total_gross_income") or 0)
-        sec_rev = _sub(revenue, "securitiesRevenue")
-        _pair(sec_rev, sec_income, sec_income)
+        salary_p2 = 0
+        if is_married and ded.get("spouse_works") != "no":
+            reported_spouse_salary = inc.get("employment_income_spouse")
+            if reported_spouse_salary is None:
+                reported_spouse_salary = inc.get("spouse_employment_income", inc.get("salary_p2"))
+            if reported_spouse_salary is not None:
+                salary_p2 = _num(reported_spouse_salary)
+                _sub(emp_rev, "partner2Amount", salary_p2)
+
+        raw_sec_income = next(
+            (value for value in (
+                inc.get("securities_income"), inc.get("interest_dividends"),
+                inc.get("dividend_income"), inc.get("dividends"),
+                inc.get("interest_income"), wealth.get("total_gross_income"),
+            ) if value not in (None, "")),
+            None,
+        )
+        sec_income = _num(raw_sec_income)
+        if raw_sec_income is not None:
+            _pair(_sub(revenue, "securitiesRevenue"), sec_income, sec_income)
 
         other_inc = _num(inc.get("alimony_received") or 0) + _num(inc.get("self_employment_income") or 0) + _num(inc.get("pension_income") or 0)
         tot_rev_c = salary_p1 + (salary_p2 if is_married else 0) + sec_income + other_inc
@@ -949,23 +937,26 @@ class Ech0119ExportService:
         asset = _sub(main_form, "asset")
         bank_accounts_list = wealth.get("bank_accounts") or []
         securities_positions_list = wealth.get("securities_positions") or wealth.get("securities") or []
-        calc_wealth_sum = sum(
-            float(a.get("balance") or a.get("balance_chf") or 0) for a in bank_accounts_list if isinstance(a, dict)
-        ) + sum(
-            float(s.get("total_value_chf") or s.get("value") or 0) for s in securities_positions_list if isinstance(s, dict)
+        reported_positions = [
+            value
+            for entry in (*bank_accounts_list, *securities_positions_list)
+            if isinstance(entry, dict)
+            for value in (_first_reported(entry.get("balance"), entry.get("balance_chf"),
+                                         entry.get("total_value_chf"), entry.get("value")),)
+            if value is not None
+        ]
+        gross_wealth_val = _first_reported(
+            sum(float(value) for value in reported_positions) if reported_positions else None,
+            wealth.get("total_wealth"), wealth.get("bank_balance"),
         )
-        gross_wealth_val = _num(calc_wealth_sum or wealth.get("total_wealth") or wealth.get("bank_balance") or 0)
+        if gross_wealth_val is not None:
+            gross_wealth_val = _num(gross_wealth_val)
 
-        # Liabilities / Debts
-        liab_data = liab if isinstance(liab, dict) else (getattr(liab, "__dict__", {}) or {})
-        debts_val = _num(
-            (liab_data.get("total_debt") if isinstance(liab_data, dict) else None)
-            or (liab_data.get("total") if isinstance(liab_data, dict) else None)
-            or (liab_data.get("debt") if isinstance(liab_data, dict) else None)
-            or (wealth.get("debts") if isinstance(wealth, dict) else None)
-            or (wealth.get("total_debts") if isinstance(wealth, dict) else None)
-            or 0
+        reported_debt = _first_reported(
+            liab.get("total_debt"), liab.get("total"), liab.get("debt"),
+            wealth.get("debts"), wealth.get("total_debts"),
         )
+        debts_val = _num(reported_debt) if reported_debt is not None else None
         saved_taxable_wealth = results.get("taxable_wealth")
         if saved_taxable_wealth is None:
             saved_taxable_wealth = details.get("taxable_wealth")
@@ -975,20 +966,14 @@ class Ech0119ExportService:
                     gross_wealth_val = _num(line.get("amount"))
                 if line.get("rule_key") == "liabilities":
                     debts_val = abs(_num(line.get("amount")))
-        reinvermoegen = max(0, _num(saved_taxable_wealth) if saved_taxable_wealth is not None else gross_wealth_val - debts_val)
-
-        movable = _sub(asset, "movablePropertySecuritiesAndAssets")
-        _sub(movable, "fiscalValue", gross_wealth_val)
-
-        tot_assets = _sub(asset, "totalAmountAssets")
-        _sub(tot_assets, "fiscalValue", gross_wealth_val)
-
-        if debts_val > 0:
-            tot_liab = _sub(asset, "totalAmountLiabilities")
-            _sub(tot_liab, "fiscalValue", debts_val)
-
-        tot_fisc_assets = _sub(asset, "totalAmountFiscalAssets")
-        _sub(tot_fisc_assets, "fiscalValue", reinvermoegen)
+        if gross_wealth_val is not None:
+            _sub(_sub(asset, "movablePropertySecuritiesAndAssets"), "fiscalValue", gross_wealth_val)
+            _sub(_sub(asset, "totalAmountAssets"), "fiscalValue", gross_wealth_val)
+        if debts_val is not None:
+            _sub(_sub(asset, "totalAmountLiabilities"), "fiscalValue", debts_val)
+        if saved_taxable_wealth is not None or gross_wealth_val is not None:
+            taxable_wealth = _num(saved_taxable_wealth) if saved_taxable_wealth is not None else gross_wealth_val - (debts_val or 0)
+            _sub(_sub(asset, "totalAmountFiscalAssets"), "fiscalValue", max(0, taxable_wealth))
 
         amount_received = _num(wealth.get("inheritance_gift_received"))
         if canton_code == "ZH" and amount_received > 0:
@@ -1018,12 +1003,12 @@ class Ech0119ExportService:
                     desc = f"{sp.get('name', 'Wertschrift')} {sp.get('isin', '')} (eCH-0196)".strip()
                     _sub(sec_entry, "detailedDescription", desc)
                     _sub(sec_entry, "countryOfDepositaryBank", "CH")
-                    pos_val = _num(sp.get("total_value_chf") or sp.get("value") or 0)
-                    tax_val_el = _sub(sec_entry, "taxValueEndOfYear")
-                    _pair(tax_val_el, pos_val, pos_val)
-                    pos_inc = _num(sp.get("income_chf") or sp.get("dividend") or 0)
-                    gross_rev_a = _sub(sec_entry, "grossRevenueA")
-                    _pair(gross_rev_a, pos_inc, pos_inc)
+                    pos_val = _first_reported(sp.get("total_value_chf"), sp.get("value"))
+                    if pos_val is not None:
+                        _pair(_sub(sec_entry, "taxValueEndOfYear"), pos_val, pos_val)
+                    pos_inc = _first_reported(sp.get("income_chf"), sp.get("dividend"))
+                    if pos_inc is not None:
+                        _pair(_sub(sec_entry, "grossRevenueA"), pos_inc, pos_inc)
             elif bank_accounts_list:
                 sec_entry = _sub(sec_list, "securityEntry")
                 _sub(sec_entry, "originalCurrency", "CHF")
@@ -1032,19 +1017,17 @@ class Ech0119ExportService:
                     desc += f" {iban}"
                 _sub(sec_entry, "detailedDescription", f"{desc} (eCH-0196)".strip())
                 _sub(sec_entry, "countryOfDepositaryBank", "CH")
-                tax_val_el = _sub(sec_entry, "taxValueEndOfYear")
-                _pair(tax_val_el, gross_wealth_val, gross_wealth_val)
-                gross_rev_a = _sub(sec_entry, "grossRevenueA")
-                _pair(gross_rev_a, sec_income, sec_income)
+                if gross_wealth_val is not None:
+                    _pair(_sub(sec_entry, "taxValueEndOfYear"), gross_wealth_val, gross_wealth_val)
+                if raw_sec_income is not None:
+                    _pair(_sub(sec_entry, "grossRevenueA"), sec_income, sec_income)
 
-            tot_tax_val = _sub(sec_list, "totalTaxValue")
-            _pair(tot_tax_val, gross_wealth_val, gross_wealth_val)
+            if gross_wealth_val is not None:
+                _pair(_sub(sec_list, "totalTaxValue"), gross_wealth_val, gross_wealth_val)
 
-            sub_gross_a1 = _sub(sec_list, "subtotalGrossRevenueA1")
-            _pair(sub_gross_a1, sec_income, sec_income)
-
-            tot_gross_rev = _sub(sec_list, "totalGrossRevenue")
-            _pair(tot_gross_rev, sec_income, sec_income)
+            if raw_sec_income is not None:
+                _pair(_sub(sec_list, "subtotalGrossRevenueA1"), sec_income, sec_income)
+                _pair(_sub(sec_list, "totalGrossRevenue"), sec_income, sec_income)
 
             # Withholding tax is not inferable from interest or dividend income.
             # It is exported only when the taxpayer (or a verified security
@@ -1125,7 +1108,7 @@ class Ech0119ExportService:
         clean_lines = [line for line in pretty_xml.splitlines() if line.strip()]
         legal_comment = (
             "<!-- ESTV / Eidgenoessische Steuerverwaltung | "
-            "Selbstdeklaration pursuant to Art. 110 DBG | "
+            "Taxpayer declaration | "
             "DirectTaxpayerFiling | eCH-0196 Securities Standard Compatibility -->"
         )
         if len(clean_lines) > 1:

@@ -151,6 +151,7 @@ class TaxCalculationResult(BaseModel):
     calculated_at: datetime = Field(default_factory=datetime.utcnow, description="UTC timestamp of the calculation")
 
     # Tax base
+    gross_income: Decimal = Field(default=Decimal("0"), description="Total income before deductions")
     taxable_income: Decimal = Field(..., ge=0, description="Net taxable income after all deductions (CHF, min 0)")
     taxable_wealth: Decimal = Field(..., ge=0, description="Net taxable wealth after liabilities and social deductions (CHF, min 0)")
 

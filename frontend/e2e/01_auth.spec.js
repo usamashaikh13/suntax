@@ -3,6 +3,8 @@ const {
   BACKEND_URL,
   captureEvidence,
   createTestUser,
+  registerTestUser,
+  currentTotp,
   setAuthSession,
   clearAuthSession,
 } = require('./helpers');
@@ -89,30 +91,33 @@ test.describe('Scenario 1: Registration and Authentication', () => {
     await expect(page.locator('text=Anmeldung fehlgeschlagen').first()).toBeVisible({ timeout: 10000 });
     await captureEvidence(page, 'sc01_06_login_invalid_password', 'Error message for incorrect password');
 
-    // 2. Lockout test: 4 more failed attempts (total 5)
-    for (let i = 0; i < 4; i++) {
-      await page.fill('input[name="password"]', `WrongPasswordAttempt${i}!`);
-      await page.click('button[type="submit"]');
-      await page.waitForTimeout(600);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await page.fill('input[name="password"]', `WrongPasswordAttempt${attempt}!`);
+      const [response] = await Promise.all([
+        page.waitForResponse(res => res.url().endsWith('/auth/login') && res.request().method() === 'POST'),
+        page.click('button[type="submit"]'),
+      ]);
+      expect([401, 423]).toContain(response.status());
     }
 
-    // Attempt 6 should trigger HTTP 423 lockout
-    await page.fill('input[name="password"]', 'WrongPasswordAttemptLocked!');
-    await page.click('button[type="submit"]');
-    await page.waitForTimeout(1000);
+    await page.fill('input[name="password"]', user.password);
+    const [locked] = await Promise.all([
+      page.waitForResponse(res => res.url().endsWith('/auth/login') && res.request().method() === 'POST'),
+      page.click('button[type="submit"]'),
+    ]);
+    expect(locked.status()).toBe(423);
     await captureEvidence(page, 'sc01_07_login_locked_account', 'Account lockout after 5 consecutive failed attempts');
 
     // 3. Valid login with a fresh user (completing mandatory 2FA)
-    const freshUser = await createTestUser('login_valid');
+    const freshUser = await registerTestUser('login_valid');
     await page.goto('/login');
     await page.fill('input[name="email"]', freshUser.email);
     await page.fill('input[name="password"]', freshUser.password);
     await page.click('button[type="submit"]');
 
-    // 2FA challenge is presented (mandatory per Developer Guide & BUG-SEC-01 fix)
-    await expect(page.locator('text=Code eingeben').first()).toBeVisible({ timeout: 10000 });
-    await page.fill('input#twoFactorCode, input[placeholder="000000"]', '123456');
-    await page.click('button:has-text("Bestätigen")');
+    const setupKey = await page.locator('form code').textContent();
+    await page.getByLabel('Code aus deiner Authenticator-App').fill(currentTotp(setupKey.trim()));
+    await page.getByRole('button', { name: /Bestätigen/ }).click();
 
     // Should redirect to dashboard
     await expect(page).toHaveURL(/\/dashboard/, { timeout: 15000 });
