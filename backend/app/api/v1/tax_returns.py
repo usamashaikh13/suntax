@@ -1033,8 +1033,9 @@ async def simulate_sandbox_payment_endpoint(
         gw_id = gw["gateway_id"]
         tax_return.payment_gateway_id = gw_id
         tax_return.payment_method = method
-        await db.commit()
 
+    # Persist the gateway and payment result together so the user context
+    # set for the current PostgreSQL transaction also covers the paid update.
     # Transition sandbox gateway to confirmed via provider simulation
     payrexx_service.simulate_provider_payment(
         gateway_id=gw_id,
