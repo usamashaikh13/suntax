@@ -33,7 +33,7 @@ interface Props {
   document: TaxDocument | null;
   isOpen: boolean;
   onClose: () => void;
-  onApplySuccess?: () => void;
+  onDocumentChange?: () => void;
 }
 
 interface LocalFieldReview {
@@ -157,7 +157,7 @@ export function DocumentReviewModal({
   document: doc,
   isOpen,
   onClose,
-  onApplySuccess,
+  onDocumentChange,
 }: Props) {
   const { toast } = useToast();
   const { isGerman } = useTranslation();
@@ -353,7 +353,7 @@ export function DocumentReviewModal({
       });
 
       if (andApply) {
-        onApplySuccess?.();
+        onDocumentChange?.();
       }
       onClose();
     } catch (err: any) {
@@ -388,6 +388,7 @@ export function DocumentReviewModal({
         title: isGerman ? 'OCR-Wiederholung gestartet' : 'OCR Retry Started',
         description: isGerman ? 'Das Dokument wird erneut mit optischer Erkennung eingelesen.' : 'The document has been re-queued for optical recognition and extraction.',
       });
+      onDocumentChange?.();
       onClose();
     } catch (err: any) {
       toast({
@@ -400,6 +401,7 @@ export function DocumentReviewModal({
     }
   };
 
+  const hasOcrFailed = doc.processing_status === 'error' || doc.processing_status === 'failed';
   const isPdf = doc.mime_type === 'application/pdf' || doc.original_filename.toLowerCase().endsWith('.pdf');
   const isImage = doc.mime_type.startsWith('image/') || /\.(jpe?g|png|webp|tiff?|heic|heif)$/i.test(doc.original_filename);
 
@@ -455,7 +457,7 @@ export function DocumentReviewModal({
                 : 'The AHV number on this document does not match an AHV number on the tax profile. Check who the document belongs to before applying it.'}
             </p>
           )}
-          {['error', 'failed'].includes(String(doc?.processing_status)) && (
+          {hasOcrFailed && (
             <p role="alert" className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
               {/timed out|exceeded time limit/i.test(String(doc?.extracted_data?._error_message || ''))
                 ? (isGerman
@@ -539,7 +541,7 @@ export function DocumentReviewModal({
             </div>
           )}
 
-          {fields.length === 0 ? (
+          {fields.length === 0 && !hasOcrFailed && (
             <div className="text-center py-10 px-4 border border-dashed border-slate-200 rounded-2xl bg-slate-50">
               <AlertCircle className="h-8 w-8 text-amber-500 mx-auto mb-2" />
               <p className="text-sm font-semibold text-slate-800">
@@ -551,7 +553,8 @@ export function DocumentReviewModal({
                   : 'The system detected text but found no high-confidence structured values for this category. You can manually enter values in Step 4.'}
               </p>
             </div>
-          ) : (
+          )}
+          {fields.length > 0 && (
             <div className="border border-[#ECE8DF] rounded-xl overflow-hidden">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase font-bold text-[11px]">

@@ -513,7 +513,7 @@ async def test_pdf_export_language_endpoint_and_image_attachments_in_dossier(
             "address_zip": "8001",
             "address_city": "Zürich",
         },
-        income_data={"employment_income": 98000},
+        income_data={"net_salary": 98000, "gross_salary": 110000},
         deductions_data={"pillar3a_contributions": 7258},
         wealth_data={
             "bank_accounts": [{"bank_name": "Mirrored Bank", "balance_chf": 1811.28, "source_document_id": "bank"}],
@@ -538,7 +538,11 @@ async def test_pdf_export_language_endpoint_and_image_attachments_in_dossier(
             "cantonal_income_tax": 4100.0,
             "municipal_income_tax": 4879.0,
             "total_tax": 10329.0,
-            "breakdown": [{"rule_key": "asset_yield", "amount": 18}],
+            "gross_income": 98018,
+            "breakdown": [
+                {"rule_key": "asset_yield", "amount": 18},
+                {"rule_key": "gross_income", "amount": 98018},
+            ],
             "canton_deductions_total": 14000.0,
             "federal_deductions_total": 14000.0,
             "canton_deductions_list": [{"code": "pillar3a", "amount": 7258}],
@@ -619,6 +623,8 @@ async def test_pdf_export_language_endpoint_and_image_attachments_in_dossier(
         xml_bytes = zf.read("taxDeclaration.xml")
         root = ET.fromstring(xml_bytes)
         ns = {"e": "http://www.ech.ch/xmlns/eCH-0119/4"}
+        assert root.findtext(".//e:employedMainRevenue/e:partner1Amount", namespaces=ns) == "98000"
+        assert root.findtext(".//e:totalAmountRevenue/e:cantonalTax", namespaces=ns) == "98018"
         paths = [el.text for el in root.findall(".//e:attachment/e:file/e:pathFileName", ns)]
         formats = [el.text for el in root.findall(".//e:attachment/e:documentFormat", ns)]
         assert paths == ["attachments/scan.pdf", "attachments/scan_2.pdf"]

@@ -31,6 +31,7 @@ from app.services.storage_service import StorageService
 from app.services.xml_export_service import (
     convert_attachment_to_pdf,
     ech_export_service,
+    get_reported_primary_salary,
     normalize_attachment_for_ech,
     round_to_whole_franc,
     validate_swiss_ahv,
@@ -193,32 +194,28 @@ class LocalPreflightValidationService:
         # ── Gate 4: Mathematical Harmonization & Rounding Rule ────────────────
         gate4_errors: List[str] = []
         calc_taxable = getattr(calculation, "taxable_income", 0.0)
-        calc_sal = 0.0
+        income = getattr(profile, "income_data", None) or getattr(profile, "income", None) or {}
+        reported_salary = get_reported_primary_salary(income)
+        revenue = root.find(".//ech0119:mainForm/ech0119:revenue", namespaces)
+        sal_el = revenue.find("ech0119:employedMainRevenue/ech0119:partner1Amount", namespaces) if revenue is not None else None
+        xml_sal = int(sal_el.text.strip()) if sal_el is not None and sal_el.text else None
+        expected_sal = round_to_whole_franc(reported_salary) if reported_salary is not None else None
+        if xml_sal != expected_sal:
+            gate4_errors.append(f"Salary XML ({xml_sal}) does not match reported primary salary ({expected_sal})")
+
         details = getattr(calculation, "calculation_details", {}) or {}
         if isinstance(details, str):
             try:
                 details = json.loads(details)
-            except Exception:
+            except ValueError:
                 details = {}
-        if "breakdown" in details:
-            for item in details.get("breakdown", []):
-                if item.get("rule_key") in ("gross_income", "employment_income"):
-                    calc_sal = float(item.get("amount", 0.0))
-                    break
-        if not calc_sal and profile and getattr(profile, "income_data", None):
-            calc_sal = float(
-                profile.income_data.get("employment_income")
-                or profile.income_data.get("gross_salary")
-                or profile.income_data.get("net_salary")
-                or 0.0
-            )
-
-        # In XML, partner1Amount
-        sal_el = root.find(".//ech0119:partner1Amount", namespaces)
-        xml_sal = int(sal_el.text.strip()) if sal_el is not None and sal_el.text else 0
-        expected_sal = round_to_whole_franc(calc_sal)
-        if xml_sal != expected_sal:
-            gate4_errors.append(f"Salary XML ({xml_sal}) does not match rounded calculation ({expected_sal})")
+        if isinstance(details, dict) and details.get("gross_income") is not None:
+            expected_total = round_to_whole_franc(details["gross_income"])
+            for level in ("cantonalTax", "federalTax"):
+                total_el = revenue.find(f"ech0119:totalAmountRevenue/ech0119:{level}", namespaces) if revenue is not None else None
+                xml_total = int(total_el.text.strip()) if total_el is not None and total_el.text else None
+                if xml_total != expected_total:
+                    gate4_errors.append(f"Total income XML ({level}: {xml_total}) does not match rounded calculation ({expected_total})")
 
         # In XML, revenueCalculation netIncome
         net_el = root.find(".//ech0119:netIncome/ech0119:cantonalTax", namespaces)

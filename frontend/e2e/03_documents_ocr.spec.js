@@ -157,11 +157,24 @@ test.describe('Scenario 3: Documents and OCR Pipeline', () => {
     await captureEvidence(page, 'sc03_06_box11_in_profile', 'Approved Box 11 net salary saved in the profile');
   });
 
-  test('3.8 Review displays an authenticated image preview', async ({ page }) => {
+  test('3.8 Review waits for OCR and displays an authenticated image preview', async ({ page }) => {
+    let simulateProcessing = true;
+    await page.route(url => url.pathname.endsWith('/documents') && url.searchParams.has('tax_return_id'), async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      if (simulateProcessing) {
+        data.items = data.items.map(doc => ({ ...doc, processing_status: 'processing' }));
+      }
+      await route.fulfill({ response, json: data });
+    });
+
     await page.locator('input[type="file"]').setInputFiles(path.join(FIXTURES_DIR, 'synthetic_lohnausweis_scanned.png'));
     await page.getByRole('button', { name: /Dokument\(e\) hochladen/i }).click();
     const review = page.getByRole('button', { name: /Felder prüfen|Überprüfen|Review fields/i }).first();
-    await expect(review).toBeVisible({ timeout: 30000 });
+    await expect(review).toBeDisabled({ timeout: 30000 });
+    await expect(page.getByText('Keine strukturierten Felder erkannt')).toHaveCount(0);
+    simulateProcessing = false;
+    await expect(review).toBeEnabled({ timeout: 30000 });
 
     const [preview] = await Promise.all([
       page.waitForResponse(response => response.url().includes('/documents/') && new URL(response.url()).pathname.endsWith('/file')),
@@ -174,6 +187,32 @@ test.describe('Scenario 3: Documents and OCR Pipeline', () => {
     await expect(image).toHaveAttribute('src', /^blob:/);
     await expect.poll(() => image.evaluate(node => node.naturalWidth)).toBeGreaterThan(0);
     await captureEvidence(page, 'sc03_08_authenticated_image_preview', 'Authenticated image displays in the OCR review dialog');
+  });
+
+  test('3.9 The register shows OCR bank balances in whole francs and preserves the source amount', async ({ page, request }) => {
+    const profileUrl = `${BACKEND_URL}/tax-returns/${taxReturn.id}/profile`;
+    const headers = { Authorization: `Bearer ${user.accessToken}` };
+    const response = await request.patch(profileUrl, {
+      headers,
+      data: { wealth_data: { securities: [{
+        name: 'Synthetic bank account',
+        asset_class: 'bank_account',
+        tax_value: 1811.28,
+        gross_revenue_without_tax: 8.35,
+      }] } },
+    });
+    expect(response.ok()).toBe(true);
+
+    await page.goto(`/tax-returns/${taxReturn.id}?step=complete`);
+    const row = page.getByRole('row').filter({ has: page.locator('input[value="Synthetic bank account"]') });
+    const numericFields = row.locator('input[type="number"]');
+    await expect(numericFields.nth(0)).toHaveValue('1811');
+    await expect(numericFields.nth(2)).toHaveValue('8.35');
+    await page.reload();
+    await expect(numericFields.nth(0)).toHaveValue('1811');
+
+    const persisted = await request.get(profileUrl, { headers });
+    expect((await persisted.json()).wealth_data.securities[0].tax_value).toBe(1811.28);
   });
 
   test('3.7 Document delete and profile invalidation', async ({ page }) => {

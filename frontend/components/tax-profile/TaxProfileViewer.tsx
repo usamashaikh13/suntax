@@ -74,6 +74,14 @@ function DeductionSavingsHint({ amount, isGerman }: { amount?: number; isGerman:
   );
 }
 
+function securityTaxValue(position: Record<string, unknown>): number | '' {
+  const value = position.tax_value ?? position.val ?? position.value ?? position.value_chf ??
+    position.total_value_chf ?? position.total_value;
+  if (value == null || value === '') return '';
+  const amount = Number(value);
+  return Number.isFinite(amount) ? Math.trunc(amount) : '';
+}
+
 export function TaxProfileViewer({
   profile,
   taxReturnId,
@@ -241,7 +249,7 @@ export function TaxProfileViewer({
 
   // Compute securities totals
   const totalSecValue = securitiesList.reduce(
-    (acc, s) => acc + (Number(s.tax_value ?? s.val) || 0),
+    (acc, s) => acc + Number(securityTaxValue(s)),
     0
   );
   const totalSecMit = securitiesList.reduce(
@@ -768,7 +776,7 @@ export function TaxProfileViewer({
                       <td className="py-2 px-3">
                         <Input
                           type="number"
-                          value={pos.tax_value ?? pos.val ?? ''}
+                          value={securityTaxValue(pos)}
                           onChange={(e) => updateSecurity(idx, 'tax_value', Math.trunc(Number(e.target.value) || 0))}
                           placeholder="0.00"
                           className="h-7 text-xs text-right font-mono rounded-lg"

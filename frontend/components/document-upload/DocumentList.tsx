@@ -32,6 +32,10 @@ interface Props {
   onRefresh?: () => void;
 }
 
+function isOcrActive(status: string) {
+  return status === 'processing' || status === 'queued' || status === 'pending';
+}
+
 export function DocumentList({ documents, onDelete, onRefresh }: Props) {
   const { toast } = useToast();
   const { t, isGerman, dict } = useTranslation();
@@ -78,12 +82,7 @@ export function DocumentList({ documents, onDelete, onRefresh }: Props) {
 
   // Auto-poll document list while any document is in processing or queued status
   useEffect(() => {
-    const hasActive = documents.some(
-      (d) =>
-        d.processing_status === 'processing' ||
-        d.processing_status === 'queued' ||
-        d.processing_status === 'pending'
-    );
+    const hasActive = documents.some(doc => isOcrActive(doc.processing_status || 'pending'));
     if (!hasActive) return;
 
     const timer = setInterval(() => {
@@ -339,6 +338,8 @@ export function DocumentList({ documents, onDelete, onRefresh }: Props) {
                     variant="outline"
                     size="sm"
                     onClick={() => setReviewingDoc(doc)}
+                    disabled={isOcrActive(statusKey)}
+                    title={isOcrActive(statusKey) ? dict.documents.statusProcessing : undefined}
                     className="h-8 text-xs font-medium text-slate-700 hover:text-primary hover:bg-emerald-50 flex items-center gap-1"
                   >
                     <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -413,7 +414,7 @@ export function DocumentList({ documents, onDelete, onRefresh }: Props) {
           document={reviewingDoc}
           isOpen={Boolean(reviewingDoc)}
           onClose={() => setReviewingDoc(null)}
-          onApplySuccess={() => {
+          onDocumentChange={() => {
             onRefresh?.();
           }}
         />

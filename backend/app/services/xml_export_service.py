@@ -48,6 +48,16 @@ def _first_reported(*values: Any) -> Any:
     return next((value for value in values if value is not None and value != ""), None)
 
 
+def get_reported_primary_salary(income: Dict[str, Any]) -> Any:
+    """Read the primary salary reported for the declaration, preserving an explicit zero."""
+    salary = income.get("net_salary")
+    if salary is None:
+        salary = income.get("net_employment_income")
+    if salary is None and not income.get("employment_records"):
+        salary = income.get("total_employment_income") or income.get("gross_salary") or income.get("employment_income") or income.get("salary_p1")
+    return salary
+
+
 def _detect_mime_type(doc: Any, filename: str) -> str:
     """Determine documentFormat pursuant to eCH-0119 attachment specification."""
     mime = getattr(doc, "mime_type", None) or (doc.get("mime_type") if isinstance(doc, dict) else None)
@@ -741,11 +751,7 @@ class Ech0119ExportService:
         # ── REVENUE (Page 2) ──────────────────────────────────────────────────
         revenue = _sub(main_form, "revenue")
         emp_rev = _sub(revenue, "employedMainRevenue")
-        reported_salary = inc.get("net_salary")
-        if reported_salary is None:
-            reported_salary = inc.get("net_employment_income")
-        if reported_salary is None and not inc.get("employment_records"):
-            reported_salary = inc.get("total_employment_income") or inc.get("gross_salary") or inc.get("employment_income") or inc.get("salary_p1")
+        reported_salary = get_reported_primary_salary(inc)
         salary_p1 = _num(reported_salary)
         if reported_salary is not None:
             _sub(emp_rev, "partner1Amount", salary_p1)
