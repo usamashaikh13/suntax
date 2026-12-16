@@ -2358,7 +2358,15 @@ class TaxCalculationEngine:
         })
         dmap["support_deduction"] = supp_amt
 
-        active_items = [it for it in items if it["amount"] > _ZERO]
+        # Preserve assessed zeroes for claimed deductions. The exporter must
+        # distinguish a rejected claim from an incomplete calculation snapshot.
+        claimed_codes = {
+            code for code, amount in (
+                ("donations", profile.donations),
+                ("pillar3a", profile.pillar3a_contribution),
+            ) if amount > _ZERO
+        }
+        active_items = [item for item in items if item["amount"] > _ZERO or item["code"] in claimed_codes]
         total_ded = sum((it["amount"] for it in active_items), _ZERO)
         return total_ded, active_items, dmap
 

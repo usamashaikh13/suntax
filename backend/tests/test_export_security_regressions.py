@@ -89,3 +89,19 @@ def test_export_accepts_explicit_zero_on_both_sides():
     entries = [{'code': 'commute_total', 'amount': 0}]
     xml = generate_ech_xml(*_data(entries, entries))
     assert '<message' in xml
+
+
+def test_export_accepts_assessed_zero_for_ineligible_donation_and_pillar3a():
+    from app.services.tax_engine_service import TaxCalculationEngine, TaxRuleLoader
+
+    tr, profile, calc = _data([], [], {"donations": 20.70, "pillar3a_contributions": 7000})
+    profile.income_data = {"net_salary": 0}
+    rules = TaxRuleLoader().load_from_files("ZH", "230", 2025)
+    result = TaxCalculationEngine().calculate(profile, rules)
+    calc.calculation_details = result.model_dump(mode="json")
+    for level in ("canton", "federal"):
+        assessed = {row["code"]: row["amount"] for row in calc.calculation_details[f"{level}_deductions_list"]}
+        assert float(assessed["donations"]) == 0
+        assert float(assessed["pillar3a"]) == 0
+    xml = generate_ech_xml(tr, profile, calc)
+    assert "<message" in xml
