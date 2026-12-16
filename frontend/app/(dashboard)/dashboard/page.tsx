@@ -38,6 +38,7 @@ export default function DashboardPage() {
   const { t, isGerman, dict } = useTranslation();
   const [user, setUser] = useState<User | null>(null);
   const [taxReturns, setTaxReturns] = useState<TaxReturn[]>([]);
+  const [documentCount, setDocumentCount] = useState<number | null>(null);
   const [documents, setDocuments] = useState<TaxDocument[]>([]);
   const [activeProfile, setActiveProfile] = useState<TaxProfile | null>(null);
   const [activeCalculation, setActiveCalculation] = useState<any>(null);
@@ -110,6 +111,7 @@ export default function DashboardPage() {
         setUser(me);
         const list = Array.isArray(returnsRes) ? returnsRes : returnsRes?.items || [];
         setTaxReturns(list);
+        api.documents.count().then(setDocumentCount).catch(() => setDocumentCount(null));
 
         if (list.length > 0) {
           const activeReturn = list[0];
@@ -334,34 +336,14 @@ export default function DashboardPage() {
   }
 
   // Financial Overview amounts from profile & calculation
-  const pData = (activeProfile?.personal_data || {}) as Record<string, any>;
-  const incData = (activeProfile?.income_data || activeProfile?.income || {}) as Record<string, any>;
-  const wData = (activeProfile?.wealth_data || activeProfile?.wealth || {}) as Record<string, any>;
-  const dedData = (activeProfile?.deductions_data || activeProfile?.deductions || {}) as Record<string, any>;
-  const liabData = (activeProfile?.liabilities_data || activeProfile?.liabilities || {}) as Record<string, any>;
 
-  const grossIncome =
-    incData.net_salary || incData.net_employment_income || incData.employment_income || incData.gross_salary || incData.total_employment_income || 0;
-
-  const totalDeductions =
-    (dedData.pillar3a_contributions || 0) +
-    (dedData.travel_expenses || dedData.commute_costs || 0) +
-    (dedData.health_insurance_premiums || 0) +
-    (dedData.donations || 0) +
-    (dedData.childcare_costs || 0) +
-    (dedData.education_expenses || 0);
-
-  const totalAssets = (wData.bank_accounts || []).reduce(
-    (sum: number, a: any) => sum + (Number(a.balance) || 0),
-    0,
-  );
-
-  const totalDebts = (liabData.mortgages || []).reduce(
-    (sum: number, m: any) => sum + (Number(m.mortgage_balance) || 0),
-    0,
-  );
-
-  const estimatedTax = activeCalculation?.results?.total_tax || 0;
+  const result = activeCalculation?.results ?? activeCalculation;
+  const grossIncome = Number(result?.gross_income ?? 0);
+  const totalDeductions = Number(result?.canton_deductions_total ?? 0);
+  const breakdown: Array<{ rule_key: string; amount: number | string }> = result?.breakdown || [];
+  const totalAssets = Number(breakdown.find(line => line.rule_key === 'gross_wealth')?.amount ?? 0);
+  const totalDebts = Math.abs(Number(breakdown.find(line => line.rule_key === 'liabilities')?.amount ?? 0));
+  const estimatedTax = Number(result?.total_tax ?? 0);
 
   if (loading) {
     return (
@@ -457,7 +439,7 @@ export default function DashboardPage() {
                 <span className="text-[11px] font-semibold uppercase">{dict.dashboard.kpiDocsTotal}</span>
                 <FileText className="h-4 w-4 text-slate-400" />
               </div>
-              <p className="text-xl font-bold text-slate-900">{docsUploaded}</p>
+              <p className="text-xl font-bold text-slate-900">{documentCount ?? '–'}</p>
               <p className="text-[11px] text-slate-500 mt-0.5">{isGerman ? 'Hochgeladen & erfasst' : 'Uploaded & parsed'}</p>
             </CardContent>
           </Card>
@@ -563,7 +545,7 @@ export default function DashboardPage() {
           <div className="p-4 rounded-xl border bg-white shadow-xs">
             <span className="text-[11px] text-gray-500 font-medium block mb-1">{dict.dashboard.grossIncomeLabel}</span>
             <p className="text-base font-bold text-gray-900">{formatCurrency(grossIncome)}</p>
-            <span className="text-[10px] text-gray-400">{isGerman ? 'Lohnausweis Ziffer 8' : 'Salary Certificate Box 8'}</span>
+            <span className="text-[10px] text-gray-400">{isGerman ? 'Einkünfte gemäss Berechnung' : 'Income from the tax calculation'}</span>
           </div>
 
           {/* Deductions */}
@@ -590,7 +572,7 @@ export default function DashboardPage() {
           {/* Estimated Tax */}
           <div className="p-4 rounded-xl border border-slate-200 bg-emerald-50/40 shadow-xs col-span-2 sm:col-span-1">
             <span className="text-[11px] text-emerald-950 font-semibold block mb-1">{dict.dashboard.estimatedTaxLabel}</span>
-            <p className="text-base font-bold text-primary">{formatCurrency(estimatedTax)}</p>
+            <p className="text-base font-bold text-primary">CHF {Math.round(estimatedTax).toLocaleString('de-CH')}</p>
             <span className="text-[10px] text-emerald-700">{isGerman ? 'Bund + Kanton + Gemeinde' : 'Federal + Cantonal + Municipal'}</span>
           </div>
         </div>

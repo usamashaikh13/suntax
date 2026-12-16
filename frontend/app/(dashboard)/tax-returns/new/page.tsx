@@ -340,6 +340,10 @@ export default function NewTaxReturnPage() {
                       {t('cantonRollout.waitlistBtn')}
                     </Button>
                   </div>
+                  <p className="text-xs text-slate-600">
+                    {isGerman ? 'Wir verwenden deine E-Mail-Adresse für die Warteliste und benachrichtigen dich, sobald dein Kanton verfügbar ist.' : 'We use your email address for the waitlist and to notify you when your canton becomes available.'}
+                    {' '}<a className="underline" href="/privacy">{isGerman ? 'Datenschutz' : 'Privacy policy'}</a>
+                  </p>
                   {waitlistError && (
                     <p className="text-xs text-red-700 font-medium">{waitlistError}</p>
                   )}

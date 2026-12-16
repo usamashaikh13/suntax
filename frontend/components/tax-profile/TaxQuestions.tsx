@@ -111,6 +111,7 @@ export function TaxQuestions({
   const [oevCost, setOevCost] = useState<number>(deductions.oev_annual_cost || 0)
 
   // 2. Working days & home office
+  const [homeOfficeWeekEdited, setHomeOfficeWeekEdited] = useState(false)
   const [homeOfficeDaysPerWeek, setHomeOfficeDaysPerWeek] = useState<number>(
     deductions.home_office_days_per_week ?? (deductions.home_office_days ? Math.round(deductions.home_office_days / 48) : 0)
   )
@@ -172,6 +173,7 @@ export function TaxQuestions({
   const [p3aAsked, setP3aAsked] = useState<string>(
     deductions.pillar3a_asked || (Number(deductions.pillar3a_contributions || 0) > 0 ? 'yes' : '')
   )
+  const [hasPillar2, setHasPillar2] = useState<boolean>(deductions.has_pillar2 ?? personal.has_pillar2 ?? true)
   const [p3aPaid, setP3aPaid] = useState<number>(Number(deductions.pillar3a_contributions || 0))
 
   // 13. Health insurance premiums
@@ -258,11 +260,10 @@ export function TaxQuestions({
   const commuteRules = deductionRules?.commute
   const carRatePerKm = commuteRules ? Number(commuteRules.car_rate) : null
   const carRateLabel = carRatePerKm === null ? '' : `CHF ${carRatePerKm.toFixed(2)} / km`
-  const savedHomeOfficeDaysPerWeek = deductions.home_office_days_per_week ??
-    (deductions.home_office_days ? Math.round(deductions.home_office_days / 48) : 0)
-  const homeOfficeDaysTotal = deductions.home_office_days != null && homeOfficeDaysPerWeek === savedHomeOfficeDaysPerWeek
-    ? Number(deductions.home_office_days)
-    : homeOfficeDaysPerWeek * 48
+  const netWorkingDays = Math.max(0, workingDays - holidays)
+  const legacyHomeOfficeDays = deductions.home_office_days_per_week == null &&
+    !homeOfficeWeekEdited ? Number(deductions.home_office_days || 0) : null
+  const homeOfficeDaysTotal = legacyHomeOfficeDays ?? Math.round(netWorkingDays * homeOfficeDaysPerWeek / 5)
   const effectiveDays = Math.max(0, workingDays - homeOfficeDaysTotal - holidays)
   const mealDays = mealType === 'shift_meals' ? mealShiftDays : mealType === 'none' ? 0 : effectiveDays
 
@@ -445,7 +446,8 @@ export function TaxQuestions({
       workplace_address: workplaceAddress,
       oev_annual_cost: oevCost,
       commute_alternative_oev: oevCost,
-      home_office_days_per_week: homeOfficeDaysPerWeek,
+      has_pillar2: hasPillar2,
+      home_office_days_per_week: legacyHomeOfficeDays === null ? homeOfficeDaysPerWeek : undefined,
       home_office_days: homeOfficeDaysTotal,
       working_days: workingDays,
       holidays: holidays,
@@ -776,7 +778,7 @@ export function TaxQuestions({
               <button
                 key={d}
                 type="button"
-                onClick={() => setHomeOfficeDaysPerWeek(d)}
+                onClick={() => { setHomeOfficeDaysPerWeek(d); setHomeOfficeWeekEdited(true) }}
                 className={`py-2.5 rounded-xl border text-center font-bold text-xs transition-all cursor-pointer ${
                   homeOfficeDaysPerWeek === d
                     ? 'border-[#1E7B52] bg-emerald-50 text-[#1E7B52] shadow-xs'
@@ -1286,13 +1288,17 @@ export function TaxQuestions({
             <SavingsBadge amount={savingsByDed.health_insurance} isGerman={isGerman} />
           </div>
           <CardDescription className="text-xs text-slate-500">
-            {ruleMax('health_insurance') !== null
+            {hasPillar2 && ruleMax('health_insurance') !== null
               ? (isGerman ? `Gib den bezahlten Betrag ein; der Abzug wird gemäss Steuerregel auf CHF ${Number(ruleMax('health_insurance')).toLocaleString('de-CH')} begrenzt.` : `Enter the amount paid; the deduction is capped at CHF ${Number(ruleMax('health_insurance')).toLocaleString('de-CH')} under the tax rules.`)
               : (isGerman ? 'Steht auf der Jahresübersicht deiner Krankenkasse.' : 'Listed on your annual health insurer summary (enter 0 if none).')}
             {' '}{isGerman ? 'Betrag nach Abzug der Prämienverbilligung.' : 'Enter the amount after deducting premium subsidies.'}
           </CardDescription>
         </CardHeader>
         <CardContent className="pt-4">
+          <label className="mb-3 flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={hasPillar2} onChange={e => setHasPillar2(e.target.checked)} />
+            {isGerman ? 'Ich habe Beiträge an die 2. Säule geleistet.' : 'I contributed to Pillar 2.'}
+          </label>
           <Input
             type="number"
             min={0}

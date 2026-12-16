@@ -684,7 +684,7 @@ export function TaxProfileViewer({
                   value={dedData.medical_expenses || ''}
                   min={0}
                   step={1}
-                  onChange={(e) => updateSectionField('deductions_data', 'medical_expenses', Math.max(0, Math.round(Number(e.target.value) || 0)))}
+                  onChange={(e) => updateSectionField('deductions_data', 'medical_expenses', Math.max(0, Math.trunc(Number(e.target.value) || 0)))}
                   className="h-8 text-xs mt-1 rounded-lg"
                   placeholder="0.00"
                 />
@@ -769,7 +769,7 @@ export function TaxProfileViewer({
                         <Input
                           type="number"
                           value={pos.tax_value ?? pos.val ?? ''}
-                          onChange={(e) => updateSecurity(idx, 'tax_value', parseFloat(e.target.value) || 0)}
+                          onChange={(e) => updateSecurity(idx, 'tax_value', Math.trunc(Number(e.target.value) || 0))}
                           placeholder="0.00"
                           className="h-7 text-xs text-right font-mono rounded-lg"
                         />

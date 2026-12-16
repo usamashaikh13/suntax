@@ -49,7 +49,7 @@ function TaxSummaryCard({
         <Icon className="h-4 w-4 opacity-70 text-[#1E7B52]" />
       </div>
       <p className="text-xl font-extrabold font-mono text-slate-900">
-        CHF {Math.round(amount || 0).toLocaleString('de-CH')}
+        {formatCurrency(amount)}
       </p>
     </div>
   )
@@ -158,7 +158,7 @@ export function TaxCalculationDisplay({
     ? Number(incData.employment_income_spouse ?? incData.spouse_employment_income ?? incData.salary_p2 ?? 0)
     : 0
   const sideIncome = Number(incData.self_employment_income || incData.side_job_income || 0)
-  const secIncome = Number(incData.dividends || 0) + Number(incData.bank_interest || 0)
+  const secIncome = Number((r.breakdown || calculation.breakdown || []).find((line: { rule_key: string }) => line.rule_key === 'asset_yield')?.amount ?? (Number(incData.dividends || 0) + Number(incData.bank_interest || 0)))
   const totalIncome = Number(r.gross_income ?? (grossSalary + spouseSalary + sideIncome + secIncome))
 
   const p3a = Number(dedData.pillar3a_contributions || 0)
@@ -253,15 +253,16 @@ export function TaxCalculationDisplay({
       {/* ── Addendum 1 Section 7: «So viel sparst du» Counterfactual Tax Savings ── */}
       {r.deduction_notices?.length > 0 && (
         <ul className="space-y-1 rounded-xl bg-amber-50 p-3 text-xs text-amber-900">
-          {r.deduction_notices.map(({code, level, limit}: {code: string; level: string; limit: number}) => {
+          {r.deduction_notices.map(({code, level, limit}: {code: string; level?: string; limit?: number}) => {
             const scope = level === 'canton' ? (isGerman ? 'Kanton' : 'Canton') : (isGerman ? 'Bund' : 'Federal')
-            const amount = `CHF ${limit.toLocaleString('de-CH')}`
+            const amount = `CHF ${limit?.toLocaleString('de-CH') ?? '–'}`
             const messages: Record<string, string> = {
+              pillar3a_no_income: isGerman ? 'Säule 3a wurde ohne erfasstes Erwerbseinkommen nicht abgezogen. Prüfe deine Angaben.' : 'Pillar 3a was excluded because no earned income was recorded. Check your information.',
               pillar3a: isGerman ? `Säule 3a: Der Abzug ist auf ${amount} begrenzt.` : `Pillar 3a: The deduction is capped at ${amount}.`,
               donations: isGerman ? `Spenden unter ${amount} ergeben keinen Abzug.` : `Donations below ${amount} do not qualify for a deduction.`,
               support: isGerman ? `Unterstützungsleistungen unter ${amount} ergeben keinen Abzug.` : `Support payments below ${amount} do not qualify for a deduction.`,
             }
-            return <li key={`${code}-${level}`}>{scope} · {messages[code]}</li>
+            return <li key={`${code}-${level}`}>{level ? `${scope} · ` : ''}{messages[code]}</li>
           })}
         </ul>
       )}

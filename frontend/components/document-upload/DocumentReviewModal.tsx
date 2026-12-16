@@ -50,6 +50,7 @@ const HUMAN_FIELD_LABELS_DE: Record<string, string> = {
   donor_name: 'Name der spendenden Person',
   account_holder: 'Kontoinhaberin / Kontoinhaber',
   interest_debt: 'Sollzinsen',
+  ahv_number: 'AHV-Nummer',
   pension_bvg: 'Berufliche Vorsorge / BVG (Ziffer 10)',
   employer_name: 'Arbeitgeber / Firma',
   gross_salary: 'Bruttolohn (Ziffer 8)',
@@ -230,16 +231,28 @@ export function DocumentReviewModal({
 
     setFields(localList);
 
-    // Fetch viewable preview URL
-    if (doc.id) {
-      setLoadingPreview(true);
-      api.documents
-        .getDownloadUrl(doc.id)
-        .then((res) => setPreviewUrl(res.url))
-        .catch(() => setPreviewUrl(null))
-        .finally(() => setLoadingPreview(false));
-    }
   }, [doc, isOpen, isGerman]);
+
+  const documentId = doc?.id;
+  useEffect(() => {
+    setPreviewUrl(null);
+    if (!isOpen || !documentId) return;
+    let cancelled = false;
+    let objectUrl: string | undefined;
+    setLoadingPreview(true);
+    api.documents.getFile(documentId)
+      .then((blob) => {
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(blob);
+        setPreviewUrl(objectUrl);
+      })
+      .catch(() => { if (!cancelled) setPreviewUrl(null); })
+      .finally(() => { if (!cancelled) setLoadingPreview(false); });
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [documentId, isOpen]);
 
   if (!doc) return null;
 
@@ -315,6 +328,14 @@ export function DocumentReviewModal({
 
       if (andApply) {
         const result = await api.documents.apply(doc.id);
+        if (selectedCategory === 'salary_certificate' && !result.applied_fields.includes('net_salary')) {
+          toast({
+            title: isGerman ? 'Nettolohn nicht übernommen' : 'Net salary could not be applied',
+            description: isGerman ? 'Prüfe und bestätige den Nettolohn aus Ziffer 11.' : 'Review and confirm the net salary from Box 11.',
+            variant: 'destructive',
+          });
+          return;
+        }
         if (!result.applied_fields.length) {
           toast({
             title: isGerman ? 'Keine übertragbaren Felder bestätigt.' : 'No confirmed fields could be transferred.',

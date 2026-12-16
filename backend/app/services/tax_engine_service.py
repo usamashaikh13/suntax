@@ -918,45 +918,55 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
     daily_allowances = _val(income.get("daily_allowances"))
     alimony_received = _val(income.get("alimony_received"))
     home_imputed_rent = _val(income.get("home_imputed_rent") or wealth.get("imputed_rental_value"))
+    register = wealth.get("securities") or wealth.get("securities_positions") or securities or []
+    position_rows = [row for row in register if isinstance(row, dict)] if isinstance(register, list) else []
+    mirrored_bank_sources = {
+        str(row["source_document_id"]) for row in position_rows
+        if row.get("asset_class") == "bank_account" and row.get("source_document_id")
+    }
+    bank_accounts = wealth.get("bank_accounts") or []
+    if not isinstance(bank_accounts, list):
+        bank_accounts = []
+    bank_bal = sum((
+        _val(account.get("balance_chf", account.get("balance"))).to_integral_value(rounding=ROUND_DOWN)
+        if isinstance(account, dict) else _val(account).to_integral_value(rounding=ROUND_DOWN)
+        for account in bank_accounts
+        if not isinstance(account, dict) or str(account.get("source_document_id")) not in mirrored_bank_sources
+    ), _ZERO)
+    sec_val = sum((
+        _val(row.get("tax_value", row.get("val", row.get("value", row.get("value_chf", row.get("total_value_chf", row.get("total_value"))))))).to_integral_value(rounding=ROUND_DOWN)
+        if isinstance(row, dict) else _val(row).to_integral_value(rounding=ROUND_DOWN)
+        for row in register
+    ), _ZERO) if isinstance(register, list) else _ZERO
+
+    # The register supplies editable return values. OCR interest totals are
+    # kept for compatibility until a corresponding register amount is entered.
+    register_income = _ZERO
+    register_interest_sources = set()
+    contributions = income.get("_doc_contributions") or {}
+    for row in position_rows:
+        reported = (
+            _val(row.get("gross_revenue_with_tax", row.get("mit")))
+            + _val(row.get("gross_revenue_without_tax", row.get("ohne")))
+        )
+        register_income += reported
+        if reported != _ZERO and row.get("source_document_id"):
+            register_interest_sources.add(str(row["source_document_id"]))
+    replaced_ocr_interest = sum((
+        _val(contributions.get(source, {}).get("interest_income"))
+        for source in register_interest_sources
+    ), _ZERO)
     asset_yield = (
-        _val(income.get("bank_interest"))
-        + _val(income.get("interest_income"))
-        + _val(income.get("dividends"))
-        + _val(income.get("dividend_income"))
-        + _val(income.get("rental_income"))
-        + _val(income.get("securities_yield"))
-    )
+        _val(income.get("bank_interest")) + _val(income.get("interest_income")) - replaced_ocr_interest
+        + _val(income.get("dividends")) + _val(income.get("dividend_income"))
+        + _val(income.get("securities_yield")) + register_income
+    ).to_integral_value(rounding=ROUND_DOWN)
     raw_other_list = income.get("other_income_items")
     other_list_sum = (
-        sum((_val(item.get("amount")) for item in raw_other_list if isinstance(item, dict)), Decimal("0"))
-        if isinstance(raw_other_list, list)
-        else Decimal("0")
+        sum((_val(item.get("amount")) for item in raw_other_list if isinstance(item, dict)), _ZERO)
+        if isinstance(raw_other_list, list) else _ZERO
     )
-    other_inc = asset_yield + _val(income.get("other_income")) + _val(income.get("self_employment_income")) + other_list_sum
-
-    bank_bal = Decimal("0")
-    bank_accs = wealth.get("bank_accounts", [])
-    if isinstance(bank_accs, list):
-        for acc in bank_accs:
-            if isinstance(acc, dict):
-                bank_bal += _val(acc.get("balance") or acc.get("balance_chf"))
-            else:
-                bank_bal += _val(acc)
-
-    sec_val = Decimal("0")
-    sec_source = wealth.get("securities") or wealth.get("securities_positions") or securities
-    if isinstance(sec_source, list):
-        for s in sec_source:
-            if isinstance(s, dict):
-                sec_val += _val(
-                    s.get("value")
-                    or s.get("value_chf")
-                    or s.get("total_value_chf")
-                    or s.get("total_value")
-                    or s.get("tax_value")
-                )
-            else:
-                sec_val += _val(s)
+    other_inc = asset_yield + _val(income.get("rental_income")) + _val(income.get("other_income")) + _val(income.get("self_employment_income")) + other_list_sum
 
     re_val = Decimal("0")
     if isinstance(real_estate, list):
@@ -1042,6 +1052,10 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
     )
     home_office_days = int(deductions.get("home_office_days") or 0)
     holidays = int(deductions.get("holidays") or 0)
+    working_days = max(0, min(int(_val(deductions.get("working_days", 240))), 240))
+    if deductions.get("home_office_days_per_week") is not None:
+        weekly = min(Decimal(5), max(_ZERO, _val(deductions["home_office_days_per_week"])))
+        home_office_days = int((Decimal(max(0, working_days - holidays)) * weekly / 5).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
     meal_type_raw = str(deductions.get("meal_type") or personal.get("meal_type") or "").lower()
     # A meal deduction must be based on an explicit customer confirmation.
     # In particular, a legacy "shift" selection is not a Zürich eligibility
@@ -1142,10 +1156,10 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
         pillar3a_spouse=_val(deductions.get("pillar3a_spouse")),
         pension_buyin=_val(deductions.get("pension_buyin")),
         health_insurance_premium_paid=health,
-        medical_expenses_paid=_val(deductions.get("medical_expenses")),
+        medical_expenses_paid=_val(deductions.get("medical_expenses")).to_integral_value(rounding=ROUND_DOWN),
         handicap_costs=_val(deductions.get("handicap_costs")),
         interest_on_debts=interest,
-        donations=donations,
+        donations=donations.to_integral_value(rounding=ROUND_DOWN),
         party_donations=_val(deductions.get("party_donations")),
         childcare_costs=_val(deductions.get("childcare_costs") or deductions.get("childcare_expenses")),
         alimony_paid=_val(deductions.get("alimony_paid")),
@@ -1163,12 +1177,12 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
         net_salary=net_salary,
         has_company_car=has_company_car,
         has_canteen=has_canteen,
-        has_pillar2=bool(personal.get("has_pillar2", True)),
+        has_pillar2=bool(deductions.get("has_pillar2", personal.get("has_pillar2", True))) or _val(income.get("pillar2_contributions")) > _ZERO,
         commute_mode=commute_mode,
         car_reason=car_reason_val,
         commute_alternative_oev=_val(deductions.get("commute_alternative_oev") or deductions.get("oev_alternative")),
         commute_km_per_day=commute_km,
-        working_days=max(0, min(int(_val(deductions.get("working_days", 240))), 240)),
+        working_days=working_days,
         home_office_days=home_office_days,
         holidays=holidays,
         confession=confession,
@@ -1306,6 +1320,8 @@ class TaxCalculationEngine:
             + profile.home_imputed_rent
             + profile.other_income
         )
+        if profile.asset_yield:
+            _line("Securities and bank income", profile.asset_yield, "asset_yield", "DBG Art. 20")
         _line(
             "Gross Income (Employment + Other)",
             gross_income,
@@ -1573,6 +1589,11 @@ class TaxCalculationEngine:
         )
 
         deduction_notices = []
+        if profile.pillar3a_contribution > _ZERO and not (
+            profile.is_self_employed or profile.gross_employment_income > _ZERO
+            or profile.side_job_income > _ZERO or profile.daily_allowances > _ZERO
+        ):
+            deduction_notices.append({"code": "pillar3a_no_income"})
         for level, limits in (("canton", rules.cantonal_deductions), ("federal", rules.federal_deductions)):
             pillar_limit = limits.pillar3a_self_employed_max if profile.is_self_employed else limits.pillar3a_employed_max
             support_min = limits.support_deduction_per_person * profile.num_supported_persons
@@ -2039,7 +2060,8 @@ class TaxCalculationEngine:
 
         # 4. Pillar 3a (plus optional spouse Pillar 3a)
         p3a_limit = lim.pillar3a_self_employed_max if profile.is_self_employed else lim.pillar3a_employed_max
-        p3a_amt = _chf(min(profile.pillar3a_contribution, p3a_limit))
+        has_earned_income = profile.is_self_employed or profile.gross_employment_income > _ZERO or profile.side_job_income > _ZERO or profile.daily_allowances > _ZERO
+        p3a_amt = _chf(min(profile.pillar3a_contribution, p3a_limit)) if has_earned_income else _ZERO
         spouse_p3a = _ZERO
         if is_married and spouse_salary > _ZERO:
             spouse_p3a_limit = lim.pillar3a_employed_max if spouse_work.get("has_pillar2", True) else min(
@@ -2159,7 +2181,7 @@ class TaxCalculationEngine:
         dmap["married_deduction"] = married_ded_amt
 
         # 5. Health insurance (respects has_pillar2 +50% uplift and ESTV KS 30 child split)
-        if profile.has_pillar2:
+        if profile.has_pillar2 or p3a_amt > _ZERO or spouse_p3a > _ZERO or pk_buyin_amt > _ZERO or (is_married and spouse_salary > _ZERO and spouse_work.get("has_pillar2", True)):
             base_hi_cap = lim.health_insurance_married if is_married else lim.health_insurance_single
         else:
             base_hi_cap = (

@@ -38,6 +38,7 @@ from app.services.tax_engine_service import (
     TaxCalculationEngine,
     TaxProfile as EngineTaxProfile,
     TaxRuleLoader,
+    _adapt_profile,
 )
 from app.services.xml_export_service import generate_ech_xml
 
@@ -57,6 +58,47 @@ def _make_jpeg_bytes(width: int = 80, height: int = 40) -> bytes:
 
 
 # ── 1. Official ZH 2025 vs 2026 Tax Calculation & All 160 Municipalities ──────
+
+
+def test_bank_register_counts_assets_and_securities_income_once():
+    profile = NS(
+        wealth_data={
+            "bank_accounts": [{"source_document_id": "bank", "balance_chf": 1811.28}],
+            "securities": [{
+                "source_document_id": "bank",
+                "asset_class": "bank_account",
+                "tax_value": 1811.28,
+                "gross_revenue_with_tax": 10,
+                "gross_revenue_without_tax": 8.35,
+            }],
+        },
+        income_data={"interest_income": 8.35, "_doc_contributions": {"bank": {"interest_income": 8.35}}},
+    )
+    adapted = _adapt_profile(profile)
+    assert adapted.bank_accounts_balance + adapted.securities_tax_value == Decimal(1811)
+    result = TaxCalculationEngine().calculate(adapted, TaxRuleLoader().load_from_files("ZH", "261", 2026))
+    assert result.gross_income == Decimal(18)
+
+
+def test_zh_prorates_office_days_and_applies_no_pension_insurance_limits():
+    rules = TaxRuleLoader().load_from_files("ZH", "261", 2026)
+    profile = _adapt_profile(NS(
+        deductions_data={
+            "working_days": 240,
+            "holidays": 25,
+            "home_office_days": 96,
+            "home_office_days_per_week": 2,
+            "has_pillar2": False,
+            "health_insurance_premiums": 4500,
+            "pillar3a_contributions": 7000,
+        },
+    ), rules)
+    assert profile.working_days - profile.holidays - profile.home_office_days == 129
+    result = TaxCalculationEngine().calculate(profile, rules)
+    assert result.deductions_applied.pillar3a == 0
+    assert {"code": "pillar3a_no_income"} in result.deduction_notices
+    assert result.deductions_applied.health_insurance == Decimal(4350)
+    assert next(row["amount"] for row in result.federal_deductions_list if row["code"] == "health_insurance") == Decimal(2700)
 
 
 def test_official_zh_2025_vs_2026_calculations_and_160_municipalities():
@@ -278,9 +320,19 @@ def test_receipt_rules_evaluate_all_37_fields_annexes_and_8_personal_fields():
     req_keys = {x["key"] for x in res_empty["required_missing"]}
     keep_keys = {x["key"] for x in res_empty["keep_only_items"]}
     annex_keys = {x["key"] for x in res_empty["app_generated_annexes"]}
-    assert {"lohn", "p3a", "debt", "sick", "donate", "home"}.issubset(req_keys)
+    assert {"lohn", "p3a", "debt", "donate", "home"}.issubset(req_keys)
+    assert "sick" not in req_keys
+    medical_receipt_result = rules_data_service.evaluate_receipts(
+        tax_return=tr_stub,
+        profile=prof_empty,
+        documents=[],
+        calculation_details={"canton_deductions_list": [{"code": "medical_expenses", "amount": 150}]},
+    )
+    assert "sick" in {item["key"] for item in medical_receipt_result["required_missing"]}
     assert {"prem", "depot"}.issubset(keep_keys)
-    assert {"securities_annex", "real_estate_annex", "debt_annex", "medical_list_annex", "donations_list_annex"}.issubset(annex_keys)
+    assert {"securities_annex", "real_estate_annex", "debt_annex", "donations_list_annex"}.issubset(annex_keys)
+    assert "medical_list_annex" not in annex_keys
+    assert "medical_list_annex" in {item["key"] for item in medical_receipt_result["app_generated_annexes"]}
 
     # Canonical uploaded doc types satisfy required_missing -> move to attached_ok
     prof_uploaded = NS(

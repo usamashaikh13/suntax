@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Literal, Optional, Union
 from uuid import UUID, uuid4
 from datetime import datetime
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_DOWN
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -87,6 +87,8 @@ class IncomeData(BaseModel):
 
 
 class BankAccount(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     iban: Optional[str] = None
     bank_name: Optional[str] = None
     balance_chf: Optional[float] = None
@@ -178,10 +180,10 @@ class DeductionsData(BaseModel):
     debt_interest: Optional[float] = None
     other_deductions: List[OtherDeduction] = Field(default_factory=list)
 
-    @field_validator("medical_expenses")
+    @field_validator("medical_expenses", "donations")
     @classmethod
-    def round_medical_expenses_to_whole_francs(cls, value: Optional[float]) -> Optional[float]:
-        return float(Decimal(str(value)).to_integral_value(rounding=ROUND_HALF_UP)) if value is not None else None
+    def truncate_to_whole_francs(cls, value: Optional[float]) -> Optional[float]:
+        return float(Decimal(str(value)).to_integral_value(rounding=ROUND_DOWN)) if value is not None else None
 
 
 class Mortgage(BaseModel):
@@ -250,6 +252,18 @@ class TaxProfileResponse(BaseModel):
     notes: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+
+    @field_validator("personal_data", mode="before")
+    @classmethod
+    def omit_invalid_legacy_ahv(cls, value: Any) -> Any:
+        # Older document imports could save an invalid AHV number. Keep the
+        # return editable so the customer can supply the correct number.
+        if not isinstance(value, dict):
+            return value
+        return {
+            key: None if key in ("ahv_number", "spouse_ahv_number") and item and not validate_swiss_ahv(item) else item
+            for key, item in value.items()
+        }
 
     @field_validator("tax_questions", mode="before")
     @classmethod

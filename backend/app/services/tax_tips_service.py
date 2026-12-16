@@ -12,6 +12,7 @@ Implements:
 from __future__ import annotations
 
 import json
+import re
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -262,13 +263,13 @@ class TaxTipsService:
             # Format title and text
             de_title = tip.get("title", "")
             de_text = tip.get("text", "")
-            de_text = de_text.replace("{max}", f"{max_3a_with_pf:,.0f}").replace("{max_no_pf}", f"{max_3a_no_pf:,.0f}").replace(",", "’")
+            de_text = de_text.replace("{max}", f"{max_3a_with_pf:,.0f}").replace("{max_no_pf}", f"{max_3a_no_pf:,.0f}")
 
             is_en = str(lang or "de").lower().startswith("en")
             en_meta = ENGLISH_TIP_TRANSLATIONS.get(tid, {})
             title_out = en_meta.get("title", de_title) if is_en else de_title
             text_out = (
-                en_meta.get("text", de_text).replace("{max}", f"{max_3a_with_pf:,.0f}").replace("{max_no_pf}", f"{max_3a_no_pf:,.0f}").replace(",", "’")
+                en_meta.get("text", de_text).replace("{max}", f"{max_3a_with_pf:,.0f}").replace("{max_no_pf}", f"{max_3a_no_pf:,.0f}")
                 if is_en
                 else de_text
             )
@@ -279,13 +280,13 @@ class TaxTipsService:
                 approx_label = "ca." if saving_prefix == "ca." else "bis zu"
                 if is_en:
                     approx_label = "approx." if saving_prefix == "ca." else "up to"
-                saving_display = f"{saving_label} {approx_label} CHF {estimated_saving_chf:,.0f}".replace(",", "’")
+                saving_display = f"{saving_label} {approx_label} CHF {estimated_saving_chf:,.0f}"
 
             applicable_tips.append({
                 "id": tid,
                 "priority": prio,
                 "title": title_out,
-                "text": text_out,
+                "text": re.sub(r"(?<=\d)[’'](?=\d{3}\b)", ",", text_out),
                 "estimated_saving_chf": estimated_saving_chf,
                 "saving_display": saving_display,
                 "app_logic": tip.get("app_logic", ""),

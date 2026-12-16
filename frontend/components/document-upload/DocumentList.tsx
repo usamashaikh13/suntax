@@ -117,7 +117,8 @@ export function DocumentList({ documents, onDelete, onRefresh }: Props) {
 
   const handleDownloadOrPreview = async (id: string, filename: string, openPreview = false) => {
     try {
-      const { url } = await api.documents.getDownloadUrl(id);
+      const url = URL.createObjectURL(await api.documents.getFile(id));
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
       if (openPreview) {
         window.open(url, '_blank', 'noopener,noreferrer');
       } else {

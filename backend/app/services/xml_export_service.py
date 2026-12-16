@@ -767,12 +767,18 @@ class Ech0119ExportService:
             ) if value not in (None, "")),
             None,
         )
+        breakdown = details.get("breakdown") or results.get("breakdown") or []
+        for line in breakdown:
+            if line.get("rule_key") == "asset_yield":
+                raw_sec_income = line.get("amount")
+                break
         sec_income = _num(raw_sec_income)
         if raw_sec_income is not None:
             _pair(_sub(revenue, "securitiesRevenue"), sec_income, sec_income)
 
         other_inc = _num(inc.get("alimony_received") or 0) + _num(inc.get("self_employment_income") or 0) + _num(inc.get("pension_income") or 0)
-        tot_rev_c = salary_p1 + (salary_p2 if is_married else 0) + sec_income + other_inc
+        reported_total = _first_reported(results.get("gross_income"), details.get("gross_income"))
+        tot_rev_c = _num(reported_total) if reported_total is not None else salary_p1 + salary_p2 + sec_income + other_inc
         tot_rev_f = tot_rev_c
         tot_rev = _sub(revenue, "totalAmountRevenue")
         _pair(tot_rev, tot_rev_c, tot_rev_f)

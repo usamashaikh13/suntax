@@ -639,6 +639,11 @@ export const documentsApi = {
     return response.data.items;
   },
 
+  async count(): Promise<number> {
+    const response = await apiClient.get<{ total: number }>('/documents', { params: { page_size: 1 } });
+    return response.data.total;
+  },
+
   /**
    * Gets a single document by ID.
    */
@@ -654,13 +659,10 @@ export const documentsApi = {
     await apiClient.delete(`/documents/${documentId}`);
   },
 
-  /**
-   * Gets a pre-signed download URL for a document.
-   */
-  async getDownloadUrl(documentId: string): Promise<{ url: string; expires_in: number }> {
-    const response = await apiClient.get<{ url: string; expires_in: number }>(
-      `/documents/${documentId}/download-url`,
-    );
+  async getFile(documentId: string): Promise<Blob> {
+    const response = await apiClient.get<Blob>(`/documents/${documentId}/file`, {
+      responseType: 'blob',
+    });
     return response.data;
   },
 

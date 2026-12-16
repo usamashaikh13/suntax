@@ -582,6 +582,8 @@ async def test_approval_rejection_filtering_during_profile_merge(
     assert calculated.status_code == 200
     assert calculated.json()["gross_income"] == 0
 
+    profile.income_data = {**profile.income_data, "net_salary": 0, "net_salary_source": "manual"}
+    await db_session.commit()
     resp = await auth_client.put(f"{endpoint}/review", json={"field_statuses": {"net_salary": "approved"}})
     assert resp.status_code == 200
     resp = await auth_client.post(f"{endpoint}/apply")
@@ -589,6 +591,7 @@ async def test_approval_rejection_filtering_during_profile_merge(
     assert "net_salary" in resp.json()["applied_fields"]
     await db_session.refresh(profile)
     assert profile.income_data["net_salary"] == 62055.0
+    assert profile.income_data["net_salary_source"] == "salary_certificate"
     calculated = await auth_client.get(f"/api/v1/tax-returns/{tr_id}/calculation")
     assert calculated.status_code == 200
     assert calculated.json()["gross_income"] == 62055.0
@@ -648,7 +651,12 @@ async def test_calculation_invalidation(
 
 
 @pytest.mark.asyncio
-async def test_cross_user_isolation(auth_client2: AsyncClient, db_session: AsyncSession, test_user: User):
+async def test_cross_user_isolation(
+    auth_client: AsyncClient,
+    auth_client2: AsyncClient,
+    db_session: AsyncSession,
+    test_user: User,
+):
     """Test 14: User 2 cannot access, review, apply, download or delete User 1's document."""
     doc_id = str(uuid.uuid4())
     doc = Document(
@@ -670,6 +678,15 @@ async def test_cross_user_isolation(auth_client2: AsyncClient, db_session: Async
     # 2. Download
     r_dl = await auth_client2.get(f"/api/v1/documents/{doc_id}/download")
     assert r_dl.status_code == 404
+
+    file_path = f"/api/v1/documents/{doc_id}/file"
+    assert (await auth_client2.get(file_path)).status_code == 404
+    assert (await auth_client.get(file_path, headers={"Authorization": ""})).status_code == 401
+    with patch("app.api.v1.documents.storage.download_file", return_value=b"%PDF-example"):
+        owner_view = await auth_client.get(file_path)
+    assert owner_view.status_code == 200
+    assert owner_view.content == b"%PDF-example"
+    assert owner_view.headers["Cache-Control"] == "private, no-store"
 
     # 3. Review
     r_rev = await auth_client2.put(f"/api/v1/documents/{doc_id}/review", json={"document_type": "other"})

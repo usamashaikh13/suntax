@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
+from app.core.validators import validate_swiss_ahv
 from app.models.audit_log import AuditLog
 from app.models.document import Document
 from app.models.tax_calculation import TaxCalculation
@@ -505,7 +506,7 @@ class DocumentPipelineService:
                 elif "employment_income" in income:
                     income.pop("employment_income", None)
 
-                if income.get("net_salary_source") != "manual" and any(r.get("net_salary_approved") for r in emp_records):
+                if (net_approved or income.get("net_salary_source") != "manual") and any(r.get("net_salary_approved") for r in emp_records):
                     income["net_salary"] = round(sum(r.get("net_salary", 0.0) for r in emp_records if r.get("net_salary_approved")), 2)
                     income["net_salary_source"] = "salary_certificate"
                     if net_approved:
@@ -537,7 +538,11 @@ class DocumentPipelineService:
                 applied_fields.append("employee_name")
 
             ahv_val = get_val("ahv_number")
-            if ahv_val and is_approved("ahv_number") and not personal.get("ahv_number"):
+            if (
+                is_approved("ahv_number")
+                and validate_swiss_ahv(ahv_val)
+                and not validate_swiss_ahv(personal.get("ahv_number"))
+            ):
                 personal["ahv_number"] = str(ahv_val).strip()
                 applied_fields.append("ahv_number")
 
@@ -642,7 +647,11 @@ class DocumentPipelineService:
                 applied_fields.append("pillar3a_capital")
 
             ahv_val = get_val("ahv_number")
-            if ahv_val and is_approved("ahv_number") and not personal.get("ahv_number"):
+            if (
+                is_approved("ahv_number")
+                and validate_swiss_ahv(ahv_val)
+                and not validate_swiss_ahv(personal.get("ahv_number"))
+            ):
                 personal["ahv_number"] = str(ahv_val).strip()
                 applied_fields.append("ahv_number")
 

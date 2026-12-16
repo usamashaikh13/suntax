@@ -21,7 +21,6 @@ import hashlib
 import json
 import logging
 import mimetypes
-import os
 import re
 import uuid as uuid_mod
 from datetime import datetime, timezone
@@ -785,12 +784,12 @@ async def get_document(
 @router.get(
     "/documents/{document_id}/download-url",
     response_model=PresignedUrlResponse,
-    summary="Get presigned download/preview URL",
+    summary="Get the authenticated file URL",
 )
 @router.get(
     "/documents/{document_id}/download",
     response_model=PresignedUrlResponse,
-    summary="Get presigned download URL",
+    summary="Get the authenticated download URL",
 )
 async def get_download_url(
     document_id: str,
@@ -800,76 +799,19 @@ async def get_download_url(
 ) -> PresignedUrlResponse:
     await set_rls_user_id(db, current_user.id)
     doc = await _get_owned_document(db, document_id, str(current_user.id))
-    try:
-        url = await storage.generate_presigned_url(doc.storage_key, expires_seconds=600)
-    except Exception as exc:
-        logger.warning("Storage presigned URL generation failed: %s", exc)
-        url = ""
-
-    # In deployed environments, ensure the download URL is routable by remote browsers
-    base_url = (os.environ.get("RENDER_EXTERNAL_URL") or os.environ.get("BACKEND_URL") or str(request.base_url)).rstrip("/")
-    if not url or "localhost:9000" in url or "127.0.0.1:9000" in url:
-        from datetime import timedelta
-        from app.core.security import create_access_token
-        download_token = create_access_token(
-            data={"sub": str(current_user.id), "doc_id": str(doc.id)},
-            expires_delta=timedelta(minutes=15),
-        )
-        url = f"{base_url}/api/v1/documents/{doc.id}/file?token={download_token}"
-    elif url.startswith("/"):
-        url = f"{base_url}{url}"
-    elif "localhost:8000" in url and ("render.com" in base_url or not base_url.startswith("http://localhost")):
-        url = url.replace("http://localhost:8000", base_url)
-
-    return PresignedUrlResponse(url=url, expires_in_seconds=600)
+    return PresignedUrlResponse(url=str(request.url_for("stream_document_file", document_id=str(doc.id))), expires_in_seconds=0)
 
 
 @router.get(
     "/documents/{document_id}/file",
-    summary="Directly stream document file bytes with authentication",
+    summary="Stream document file bytes with bearer authentication",
 )
 async def stream_document_file(
     document_id: str,
-    request: Request,
-    token: Optional[str] = Query(None),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    user_id = None
-    if token:
-        from jose import jwt
-        try:
-            payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-            user_id = payload.get("sub")
-            doc_token_id = payload.get("doc_id")
-            if doc_token_id and str(doc_token_id) != str(document_id):
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Download token is not valid for this document",
-                )
-        except HTTPException:
-            raise
-        except Exception:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid or expired download token",
-            )
-    else:
-        auth_header = request.headers.get("Authorization")
-        if auth_header and auth_header.startswith("Bearer "):
-            raw_token = auth_header.split(" ", 1)[1]
-            from jose import jwt
-            try:
-                payload = jwt.decode(raw_token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-                user_id = payload.get("sub")
-            except Exception:
-                pass
-
-    if not user_id:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required to access document file",
-        )
-
+    user_id = str(current_user.id)
     await set_rls_user_id(db, user_id)
     doc = await _get_owned_document(db, document_id, user_id)
     try:
@@ -881,12 +823,11 @@ async def stream_document_file(
             detail="Document file not found in storage",
         )
 
-    filename = doc.original_filename or f"document_{doc.id}.pdf"
     content_type = doc.mime_type or "application/octet-stream"
     return Response(
         content=file_bytes,
         media_type=content_type,
-        headers={"Content-Disposition": f"inline; filename=\"{filename}\""},
+        headers={"Content-Disposition": "inline", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )
 
 

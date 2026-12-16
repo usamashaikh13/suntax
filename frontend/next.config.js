@@ -98,6 +98,7 @@ const nextConfig = {
               "font-src 'self' https://fonts.gstatic.com",
               "img-src 'self' data: blob: http://localhost:9000 https://*.suntax.ch",
               "connect-src 'self' http://localhost:8000 ws://localhost:8000 https://suntax-api.onrender.com wss://suntax-api.onrender.com https://*.suntax.ch wss://*.suntax.ch https://api3.geo.admin.ch",
+              "frame-src 'self' blob:",
               "frame-ancestors 'none'",
               "base-uri 'self'",
               "form-action 'self'",

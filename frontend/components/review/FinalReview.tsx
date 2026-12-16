@@ -689,15 +689,15 @@ export function FinalReview({
             </div>
             <div className="flex justify-between py-1.5 border-b border-slate-100">
               <span className="text-slate-500">{isGerman ? 'Direkte Bundessteuer' : 'Direct Federal Tax'}</span>
-              <span className="font-mono text-slate-900">{fmtChf(r.federal_income_tax)}</span>
+              <span className="font-mono text-slate-900">{formatCurrency(Number(r.federal_income_tax ?? 0))}</span>
             </div>
             <div className="flex justify-between py-1.5 border-b border-slate-100">
               <span className="text-slate-500">{isGerman ? 'Kantonssteuer' : 'Cantonal Tax'}</span>
-              <span className="font-mono text-slate-900">{fmtChf(r.cantonal_income_tax)}</span>
+              <span className="font-mono text-slate-900">{formatCurrency(Number(r.cantonal_income_tax ?? 0))}</span>
             </div>
             <div className="flex justify-between py-1.5 border-b border-slate-100">
               <span className="text-slate-500">{isGerman ? 'Gemeindesteuer' : 'Municipal Tax'} ({taxReturn.municipality_name})</span>
-              <span className="font-mono text-slate-900">{fmtChf(r.municipal_income_tax)}</span>
+              <span className="font-mono text-slate-900">{formatCurrency(Number(r.municipal_income_tax ?? 0))}</span>
             </div>
             {[
               [isGerman ? 'Kirchensteuer' : 'Church tax', Number(r.church_tax || 0)],
@@ -705,7 +705,7 @@ export function FinalReview({
               [isGerman ? 'Vermögenssteuer' : 'Wealth tax', Number(r.wealth_tax_canton || 0) + Number(r.wealth_tax_municipal || 0)],
             ].filter(([, amount]) => Number(amount) > 0).map(([label, amount]) => (
               <div key={label} className="flex justify-between py-1.5 border-b border-slate-100">
-                <span>{label}</span><span>{fmtChf(amount)}</span>
+                <span>{label}</span><span>{formatCurrency(Number(amount))}</span>
               </div>
             ))}
             <div className="flex items-center justify-between gap-2 py-2.5 text-sm font-extrabold text-[#1E7B52] border-t border-slate-200">

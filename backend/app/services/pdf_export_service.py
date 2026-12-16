@@ -440,7 +440,7 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
             )
         )
     )
-    receipt_check = rules_data_service.evaluate_receipts(tax_return, profile, documents or [])
+    receipt_check = rules_data_service.evaluate_receipts(tax_return, profile, documents or [], details)
     for group, label in (
         ("required_missing", t("Pflichtbelege ergänzen", "Add required receipts")),
         ("attached_ok", t("Vorhandene Belege prüfen", "Check available receipts")),

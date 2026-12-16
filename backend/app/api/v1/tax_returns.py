@@ -353,7 +353,7 @@ async def create_tax_return(
     if existing:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"A tax return for {payload.tax_year} in {payload.canton_code} already exists",
+            detail=f"Für {payload.tax_year} besteht in {payload.canton_code} bereits eine Steuererklärung.",
         )
 
     import uuid
@@ -1468,7 +1468,12 @@ async def check_tax_return_receipts(
     profile = p_res.scalar_one_or_none()
     d_res = await db.execute(select(Document).where(Document.tax_return_id == str(tax_return.id)))
     documents = list(d_res.scalars().all())
-    return rules_data_service.evaluate_receipts(tax_return, profile, documents)
+    calculation = await db.scalar(
+        select(TaxCalculation).where(TaxCalculation.tax_return_id == str(tax_return.id))
+        .order_by(TaxCalculation.calculated_at.desc()).limit(1)
+    )
+    details = calculation.calculation_details if calculation and calculation.status != "stale" else None
+    return rules_data_service.evaluate_receipts(tax_return, profile, documents, details)
 
 
 @router.get(

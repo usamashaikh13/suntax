@@ -251,6 +251,7 @@ class RulesDataService:
         tax_return: Any,
         profile: Any,
         documents: List[Any],
+        calculation_details: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Evaluate uploaded receipts & profile data against receipts_rules.json.
@@ -391,6 +392,12 @@ class RulesDataService:
         if isinstance(liab.get("loans"), list):
             liab_total += sum(_num(l.get("outstanding_balance")) for l in liab.get("loans") if isinstance(l, dict))
 
+        medical_deductible = any(
+            _num(line.get("amount")) > 0
+            for level in ("canton", "federal")
+            for line in (calculation_details or {}).get(f"{level}_deductions_list", [])
+            if isinstance(line, dict) and line.get("code") == "medical_expenses"
+        )
         field_triggers: Dict[str, bool] = {
             "neben": _num(inc.get("side_job_income") or inc.get("self_employment_income")) > 0,
             "ahv": _num(inc.get("ahv_pension")) > 0,
@@ -417,7 +424,7 @@ class RulesDataService:
             "bkEff": _num(ded.get("professional_expenses") or ded.get("bkEff")) > 0,
             "depot": _num(ded.get("depot_fees")) > 0,
             "party": _num(ded.get("party_donations")) > 0,
-            "sick": _num(ded.get("medical_expenses")) > 0,
+            "sick": medical_deductible,
             "handicap": _num(ded.get("handicap_costs")) > 0,
             "donate": _num(ded.get("donations_total") or ded.get("donations")) >= 100,
             "rentLeist": _num(ded.get("annuity_paid") or ded.get("rentLeist")) > 0,
@@ -486,7 +493,7 @@ class RulesDataService:
         annex_conditions = {
             "always_if_employed": (emp_income + spouse_income) > 0,
             "always_or_securities": sec_total > 0 or sec_income > 0 or _has_any_doc(["securities_statement", "bank_statement"]),
-            "deductions.medical_expenses > 0": _num(ded.get("medical_expenses")) > 0,
+            "deductions.medical_expenses > 0": medical_deductible,
             "deductions.professional_expenses > 0": _num(ded.get("professional_expenses")) > 0 or (emp_income + spouse_income) > 0,
             "deductions.education_expenses > 0": _num(ded.get("education_expenses") or ded.get("education")) > 0,
             "deductions.donations > 0": _num(ded.get("donations_total") or ded.get("donations")) >= 100,

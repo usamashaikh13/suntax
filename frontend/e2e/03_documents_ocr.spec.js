@@ -104,7 +104,14 @@ test.describe('Scenario 3: Documents and OCR Pipeline', () => {
     await captureEvidence(page, 'sc03_05_corrupt_file_handling', 'Corrupt file status');
   });
 
-  test('3.6 Document review modal: inspection of OCR values and profile merge', async ({ page }) => {
+  test('3.6 Document review transfers Box 11 over a stale zero salary', async ({ page, request }) => {
+    const profileUrl = `${BACKEND_URL}/tax-returns/${taxReturn.id}/profile`;
+    const headers = { Authorization: `Bearer ${user.accessToken}` };
+    const initialProfile = await request.patch(profileUrl, {
+      headers,
+      data: { income_data: { net_salary: 0, net_salary_source: 'manual' } },
+    });
+    expect(initialProfile.ok()).toBe(true);
     // Upload digital lohnausweis
     const filePath = path.join(FIXTURES_DIR, 'synthetic_lohnausweis_digital.pdf');
     const fileInput = page.locator('input[type="file"]');
@@ -131,9 +138,42 @@ test.describe('Scenario 3: Documents and OCR Pipeline', () => {
     // Assert Swiss German action button is present
     await expect(page.getByRole('button', { name: /In Steuerprofil übernehmen/i })).toBeVisible();
 
-    // Close modal
-    const closeBtn = page.getByRole('button', { name: /Abbrechen|Schliessen/i });
-    if (await closeBtn.isVisible()) await closeBtn.click();
+    await modal.getByRole('button', { name: 'Alle Felder bestätigen' }).click();
+    const [apply] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith('/apply') && response.request().method() === 'POST'),
+      modal.getByRole('button', { name: 'In Steuerprofil übernehmen' }).click(),
+    ]);
+    expect(apply.ok()).toBe(true);
+    expect((await apply.json()).applied_fields).toContain('net_salary');
+    const profile = await request.get(profileUrl, { headers });
+    expect(profile.ok()).toBe(true);
+    const data = (await profile.json()).income_data;
+    expect(data.net_salary).toBe(105350);
+    expect(data.net_salary_source).toBe('salary_certificate');
+    await page.goto(`/tax-returns/${taxReturn.id}?step=complete`);
+    await expect(page.getByLabel('Haupterwerb Nettolohn (Lohnausweis Ziffer 11)')).toHaveValue('105350');
+    const calculation = await request.get(`${BACKEND_URL}/tax-returns/${taxReturn.id}/calculation`, { headers });
+    expect((await calculation.json()).gross_income).toBe(105350);
+    await captureEvidence(page, 'sc03_06_box11_in_profile', 'Approved Box 11 net salary saved in the profile');
+  });
+
+  test('3.8 Review displays an authenticated image preview', async ({ page }) => {
+    await page.locator('input[type="file"]').setInputFiles(path.join(FIXTURES_DIR, 'synthetic_lohnausweis_scanned.png'));
+    await page.getByRole('button', { name: /Dokument\(e\) hochladen/i }).click();
+    const review = page.getByRole('button', { name: /Felder prüfen|Überprüfen|Review fields/i }).first();
+    await expect(review).toBeVisible({ timeout: 30000 });
+
+    const [preview] = await Promise.all([
+      page.waitForResponse(response => response.url().includes('/documents/') && new URL(response.url()).pathname.endsWith('/file')),
+      review.click(),
+    ]);
+    expect(preview.status()).toBe(200);
+    expect(new URL(preview.url()).search).toBe('');
+    await page.getByRole('button', { name: 'Beleg ansehen' }).click();
+    const image = page.getByRole('img', { name: 'Document Preview' });
+    await expect(image).toHaveAttribute('src', /^blob:/);
+    await expect.poll(() => image.evaluate(node => node.naturalWidth)).toBeGreaterThan(0);
+    await captureEvidence(page, 'sc03_08_authenticated_image_preview', 'Authenticated image displays in the OCR review dialog');
   });
 
   test('3.7 Document delete and profile invalidation', async ({ page }) => {
