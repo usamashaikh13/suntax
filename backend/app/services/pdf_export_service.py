@@ -384,7 +384,8 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
         label_key = 'bank_account' if security.get('asset_class') == 'bank_account' else 'securities_account'
         label = ' / '.join(_text(security[k], missing_lbl) for k in ('name', 'broker_name', 'isin') if security.get(k)) or labels_map[label_key]
         amount = _pick(security, 'tax_value', 'val', 'value_chf', 'total_value_chf', 'value')
-        asset_rows.append((label, _whole_chf(amount, missing_lbl)))
+        format_amount = _whole_chf if label_key == 'bank_account' else _chf
+        asset_rows.append((label, format_amount(amount, missing_lbl)))
 
     for key, name_keys, value_keys in [
         ('real_estate', ('address',), ('market_value', 'value')),
