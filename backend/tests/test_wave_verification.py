@@ -515,7 +515,10 @@ async def test_pdf_export_language_endpoint_and_image_attachments_in_dossier(
         },
         income_data={"employment_income": 98000},
         deductions_data={"pillar3a_contributions": 7258},
-        wealth_data={},
+        wealth_data={
+            "bank_accounts": [{"bank_name": "Mirrored Bank", "balance_chf": 1811.28, "source_document_id": "bank"}],
+            "securities": [{"name": "Register Bank", "asset_class": "bank_account", "tax_value": 1811.28, "source_document_id": "bank"}],
+        },
         liabilities_data={},
     )
     tc = TaxCalculation(
@@ -535,6 +538,7 @@ async def test_pdf_export_language_endpoint_and_image_attachments_in_dossier(
             "cantonal_income_tax": 4100.0,
             "municipal_income_tax": 4879.0,
             "total_tax": 10329.0,
+            "breakdown": [{"rule_key": "asset_yield", "amount": 18}],
             "canton_deductions_total": 14000.0,
             "federal_deductions_total": 14000.0,
             "canton_deductions_list": [{"code": "pillar3a", "amount": 7258}],
@@ -584,6 +588,11 @@ async def test_pdf_export_language_endpoint_and_image_attachments_in_dossier(
     assert "STEUERERKLÄRUNG ZUSAMMENFASSUNG (ENTWURF)" in de_txt
     assert "07 Einreichungshinweise" in de_txt
     assert "Not provided" not in de_txt
+    assert "150 Ertrag aus Wertschriften und Guthaben" in de_txt
+    assert "Register Bank" in de_txt
+    assert "Mirrored Bank" not in de_txt
+    assert "CHF 1'811" in de_txt
+    assert "1'811.28" not in de_txt
 
     en_resp = await client.post(f"/api/v1/tax-returns/{tr_id}/export/pdf?lang=en", headers=headers)
     assert en_resp.status_code == 200

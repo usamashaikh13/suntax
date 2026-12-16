@@ -4,7 +4,7 @@ from __future__ import annotations
 import io
 import json
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_HALF_UP
 from html import escape
 from pathlib import Path
 from typing import Any
@@ -44,6 +44,11 @@ def _chf(value, missing: str = 'Nicht angegeben'):
     return missing if number is None else f"CHF {number:,.2f}".replace(',', "'")
 
 
+def _whole_chf(value, missing: str):
+    number = _number(value)
+    return missing if number is None else f"CHF {int(number.to_integral_value(rounding=ROUND_DOWN)):,}".replace(',', "'")
+
+
 def _pick(data, *keys):
     return next((data[k] for k in keys if _raw(data.get(k)) is not None), None)
 
@@ -69,6 +74,8 @@ def get_filing_guide(tax_return, profile, calculation):
                 if isinstance(item, dict) and item.get("code")}
         for level in ("canton", "federal")
     }
+    breakdown = {line["rule_key"]: line.get("amount") for line in details.get("breakdown", [])
+                 if isinstance(line, dict) and line.get("rule_key")}
     rows = []
     for field in config.get("fields", []) if source else []:
         keys = field["keys"]
@@ -76,6 +83,8 @@ def get_filing_guide(tax_return, profile, calculation):
             if field["number"] == "101" and _mapping(getattr(profile, "deductions_data", None)).get("spouse_works") == "no":
                 continue
             values = {"amount": whole_franc(_pick(income, *keys))}
+        elif field["source"] == "calculation":
+            values = {"amount": whole_franc(_pick(breakdown, *keys))}
         elif field["source"] == "deduction_sum":
             values = {}
             for level, data in deduction_levels.items():
@@ -211,7 +220,12 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
         story.append(tbl)
 
     def recorded(data, fields, extra_key=None, empty_msg='Keine Beträge erfasst'):
-        rows = [(label, _chf(_pick(data, *keys), missing_lbl)) for label, keys in fields if _pick(data, *keys) is not None]
+        rows = []
+        for label, keys in fields:
+            amount = _pick(data, *keys)
+            if amount is not None:
+                format_amount = _whole_chf if keys[0] in ("medical_expenses", "donations") else _chf
+                rows.append((label, format_amount(amount, missing_lbl)))
         extras = data.get(extra_key, []) if extra_key else []
         for item in extras if isinstance(extras, list) else []:
             if isinstance(item, dict):
@@ -357,16 +371,20 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
     section(t('05  Erfasstes Vermögen', '05  Recorded assets'))
     labels_map = _ASSET_LABELS[locale]
     asset_rows = []
-    for acc in wealth.get('bank_accounts', []) if isinstance(wealth.get('bank_accounts'), list) else []:
-        if isinstance(acc, dict):
-            lbl = ' / '.join(_text(acc[k], missing_lbl) for k in ('bank_name', 'iban') if acc.get(k)) or labels_map['bank_account']
-            asset_rows.append((lbl, _chf(_pick(acc, 'balance_chf', 'balance'), missing_lbl)))
-
     sec_source = wealth.get('securities') or wealth.get('securities_positions') or []
-    for s in sec_source if isinstance(sec_source, list) else []:
-        if isinstance(s, dict):
-            lbl = ' / '.join(_text(s[k], missing_lbl) for k in ('name', 'broker_name', 'isin') if s.get(k)) or labels_map['securities_account']
-            asset_rows.append((lbl, _chf(_pick(s, 'value_chf', 'total_value_chf', 'value'), missing_lbl)))
+    securities = [item for item in sec_source if isinstance(item, dict)] if isinstance(sec_source, list) else []
+    mirrored_sources = {str(item['source_document_id']) for item in securities
+                        if item.get('asset_class') == 'bank_account' and item.get('source_document_id')}
+    for acc in wealth.get('bank_accounts', []) if isinstance(wealth.get('bank_accounts'), list) else []:
+        if isinstance(acc, dict) and str(acc.get('source_document_id')) not in mirrored_sources:
+            lbl = ' / '.join(_text(acc[k], missing_lbl) for k in ('bank_name', 'iban') if acc.get(k)) or labels_map['bank_account']
+            asset_rows.append((lbl, _whole_chf(_pick(acc, 'balance_chf', 'balance'), missing_lbl)))
+
+    for security in securities:
+        label_key = 'bank_account' if security.get('asset_class') == 'bank_account' else 'securities_account'
+        label = ' / '.join(_text(security[k], missing_lbl) for k in ('name', 'broker_name', 'isin') if security.get(k)) or labels_map[label_key]
+        amount = _pick(security, 'tax_value', 'val', 'value_chf', 'total_value_chf', 'value')
+        asset_rows.append((label, _whole_chf(amount, missing_lbl)))
 
     for key, name_keys, value_keys in [
         ('real_estate', ('address',), ('market_value', 'value')),
