@@ -385,8 +385,8 @@ def test_ech0119_cantonal_federal_net_income_divergence():
     assert rel_el.text == "111"
 
     # Net income cantonal (85932) vs federal (87032)
-    net_c = root.find(".//e:revenueCalculation//e:netIncome/e:cantonalTax", ns).text
-    net_f = root.find(".//e:revenueCalculation//e:netIncome/e:federalTax", ns).text
+    net_c = root.find(".//e:revenueCalculation//e:totalAmountFiscalRevenue/e:cantonalTax", ns).text
+    net_f = root.find(".//e:revenueCalculation//e:totalAmountFiscalRevenue/e:federalTax", ns).text
     assert net_c == "85932"
     assert net_f == "87032"
 

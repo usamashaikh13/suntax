@@ -148,6 +148,7 @@ export function FinalReview({
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [receiptCheck, setReceiptCheck] = useState<any>(null);
+  const [completedGuideFields, setCompletedGuideFields] = useState<string[]>([]);
   const [filingGuide, setFilingGuide] = useState<Awaited<ReturnType<typeof api.taxEngine.getFilingGuide>> | null>(null);
   const [cantonAvailable, setCantonAvailable] = useState<boolean>(true);
 
@@ -177,6 +178,7 @@ export function FinalReview({
   useEffect(() => {
     let active = true;
     setFilingGuide(null);
+    setCompletedGuideFields([]);
     api.taxEngine.getFilingGuide(taxReturn.id)
       .then(guide => { if (active) setFilingGuide(guide); })
       .catch(() => {});
@@ -845,13 +847,29 @@ export function FinalReview({
         <CardContent className="pt-4 space-y-4 text-xs">
           {isPaid && filingGuide && filingGuide.rows.length > 0 && (
             <div className="space-y-3">
+              <ol className="list-decimal pl-5 text-slate-600 space-y-1">
+                <li>{isGerman ? 'Öffne ZHprivateTax oder die kantonale Steuersoftware.' : 'Open the official canton tax software.'}</li>
+                <li>{isGerman ? 'Übertrage die Beträge und prüfe die Belege.' : 'Copy the values and review the receipts.'}</li>
+                <li>{isGerman ? 'Reiche deine Steuererklärung selbst dort ein.' : 'File your return yourself in that software.'}</li>
+              </ol>
+              <p role="status" className="font-semibold">
+                {completedGuideFields.length} {isGerman ? 'von' : 'of'} {filingGuide.rows.length} {isGerman ? 'erledigt' : 'completed'}
+              </p>
               {[...new Set(filingGuide.rows.map(row => row.page))].map(page => (
                 <section key={page} className="rounded-lg border border-slate-200 p-3">
                   <h4 className="font-semibold">{isGerman ? `Hauptformular, Seite ${page}` : `Main form, page ${page}`}</h4>
                   <ul className="divide-y divide-slate-100">
                     {filingGuide.rows.filter(row => row.page === page).map(row => (
                       <li key={row.number} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                        <span>{row.number} · {isGerman ? row.de : row.en}</span>
+                        <label className="flex items-start gap-2">
+                          <input type="checkbox" checked={completedGuideFields.includes(row.number)}
+                            onChange={event => setCompletedGuideFields(previous => event.target.checked
+                              ? [...previous, row.number] : previous.filter(number => number !== row.number))} />
+                          <span>
+                            <strong>Ziffer {row.ziffer || row.number} · {isGerman ? row.form_label || row.de : row.en}</strong>
+                            {isGerman && row.plain_label && <small className="block text-slate-500">{row.plain_label} · Quelle: {row.source_label}</small>}
+                          </span>
+                        </label>
                         <span className="flex flex-wrap gap-2">
                           {([
                             ['', row.amount],
@@ -860,7 +878,7 @@ export function FinalReview({
                           ] as const).map(([label, value]) => value != null && (
                             <Button key={label} variant="outline" size="sm" onClick={() => copyFilingValue(value)}
                               aria-label={isGerman ? `Ziffer ${row.number} ${label} kopieren` : `Copy field ${row.number} ${label}`}>
-                              {label ? `${label} · ` : ''}{formatCurrency(value)} · {isGerman ? 'Kopieren' : 'Copy'}
+                              {label ? `${label} · ` : ''}{value} · {isGerman ? 'Kopieren' : 'Copy'}
                             </Button>
                           ))}
                         </span>

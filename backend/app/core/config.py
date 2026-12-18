@@ -213,6 +213,12 @@ class Settings(BaseSettings):
 
     # ── CORS ──────────────────────────────────────────────────────────────────
     FRONTEND_URL: str = "http://localhost:3000"
+    # Reserved for the approved Zürich webservice integration. No outbound
+    # submission is possible until its protocol and credentials are implemented.
+    ZH_DIRECT_FILING_APPROVED: bool = False
+    ZH_DIRECT_FILING_TEST_URL: Optional[AnyHttpUrl] = None
+    ZH_DIRECT_FILING_PRODUCTION_URL: Optional[AnyHttpUrl] = None
+    ZH_DIRECT_FILING_ENVIRONMENT: str = "test"
     COMMUTE_OSRM_URL: Optional[AnyHttpUrl] = None
     COMMUTE_OSRM_TOKEN: Optional[SecretStr] = None
     BACKEND_CORS_ORIGINS: List[str] = [

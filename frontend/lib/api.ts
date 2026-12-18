@@ -836,7 +836,9 @@ export const taxEngineApi = {
   async getFilingGuide(taxReturnId: string): Promise<{
     mode: string;
     source: string | null;
+    attachments_checklist?: string[];
     rows: Array<{ page: number; number: string; de: string; en: string;
+      ziffer?: string; form_label?: string; plain_label?: string; source_label?: string;
       amount?: number | null; canton?: number | null; federal?: number | null }>;
   }> {
     const response = await apiClient.get(`/tax-returns/${taxReturnId}/filing-guide`);

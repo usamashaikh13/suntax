@@ -50,7 +50,7 @@ from app.services.canton_transmission import (
 from app.services.pdf_export_service import generate_tax_return_pdf
 from app.services.rules_data_service import rules_data_service
 from app.services.tax_tips_service import tax_tips_service
-from app.services.xml_export_service import generate_ech_xml
+from app.services.xml_export_service import generate_ech_xml, validate_ech_xml
 from app.services.smart_questions_service import (
     generate_smart_questions,
     generate_ai_questions,
@@ -1544,8 +1544,14 @@ async def submit_to_canton_adapter(
     documents = list(d_res.scalars().all())
     tax_return.user = current_user
 
-    xml_str = generate_ech_xml(tax_return, profile, calc, attachments=documents)
-    pdf_bytes = generate_tax_return_pdf(tax_return, profile, calc)
+    try:
+        xml_str = generate_ech_xml(tax_return, profile, calc, attachments=documents)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Das Steuerdossier konnte nicht erstellt werden. Bitte prüfe deine Angaben.") from exc
+    valid, errors = validate_ech_xml(xml_str)
+    if not valid:
+        raise HTTPException(status_code=422, detail="Die XML-Datei entspricht nicht dem eCH-0119-Schema. Bitte prüfe deine Angaben.")
+    pdf_bytes = generate_tax_return_pdf(tax_return, profile, calc, documents=documents)
     attachments_meta = [
         {"id": str(d.id), "filename": d.original_filename, "document_type": d.document_type}
         for d in documents

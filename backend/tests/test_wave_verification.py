@@ -589,21 +589,21 @@ async def test_pdf_export_language_endpoint_and_image_attachments_in_dossier(
     assert de_resp.status_code == 200
     with fitz.open(stream=de_resp.content, filetype="pdf") as pdf_de:
         de_txt = "\n".join(p.get_text() for p in pdf_de)
-    assert "STEUERERKLÄRUNG ZUSAMMENFASSUNG (ENTWURF)" in de_txt
-    assert "07 Einreichungshinweise" in de_txt
+    assert "Ausfüllhilfe – nicht beim Steueramt einreichen" in de_txt
+    assert "Beleg-Checkliste" in de_txt
     assert "Not provided" not in de_txt
-    assert "150 Ertrag aus Wertschriften und Guthaben" in de_txt
-    assert "Register Bank" in de_txt
+    assert "Ziffer 4.1 · Ertrag aus Wertschriften, Guthaben und Lotterien" in de_txt
+    assert "Ziffer 30.1" in de_txt
     assert "Mirrored Bank" not in de_txt
-    assert "CHF 1'811" in de_txt
+    assert "1811" in de_txt
     assert "1'811.28" not in de_txt
 
     en_resp = await client.post(f"/api/v1/tax-returns/{tr_id}/export/pdf?lang=en", headers=headers)
     assert en_resp.status_code == 200
     with fitz.open(stream=en_resp.content, filetype="pdf") as pdf_en:
         en_txt = "\n".join(p.get_text() for p in pdf_en)
-    assert "TAX RETURN SUMMARY (DRAFT)" in en_txt
-    assert "07 Filing Information" in en_txt
+    assert "Filing guide – do not submit to the tax office" in en_txt
+    assert "Document checklist" in en_txt
     assert "Rechtliche Grundlage" not in en_txt
 
     # 2. XML + Dossier ZIP with PNG/JPEG attachments converted cleanly to deduplicated PDFs

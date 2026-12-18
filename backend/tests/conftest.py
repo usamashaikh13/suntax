@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sess
 
 from app.main import app
 from app.core.database import get_db, Base
+from app.core.rate_limits import limiter
 from app.core.security import hash_password, create_access_token
 from app.models.user import User
 
@@ -108,7 +109,8 @@ async def db_session(test_engine) -> AsyncGenerator[AsyncSession, None]:
 
 @pytest_asyncio.fixture
 async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
-    """HTTP test client with DB session override."""
+    """HTTP test client with DB session override and isolated request limits."""
+    limiter.reset()
     async def override_get_db():
         yield db_session
 

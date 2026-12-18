@@ -4,13 +4,16 @@ from __future__ import annotations
 import io
 import json
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_DOWN
 from html import escape
 from pathlib import Path
 from typing import Any
 
 from app.core.config import settings
 from app.services.rules_data_service import rules_data_service
+from app.services.filing_mapping_service import get_form_mapping
+from app.services.tax_engine_service import _adapt_profile
+from app.services.xml_export_service import get_reported_primary_salary
 
 
 def _mapping(value):
@@ -67,7 +70,7 @@ def get_filing_guide(tax_return, profile, calculation):
 
     def whole_franc(value):
         number = _number(value)
-        return None if number is None else int(number.to_integral_value(rounding=ROUND_HALF_UP))
+        return None if number is None else int(number.to_integral_value(rounding=ROUND_DOWN))
 
     deduction_levels = {
         level: {item["code"]: item.get("amount") for item in details.get(f"{level}_deductions_list") or []
@@ -76,13 +79,50 @@ def get_filing_guide(tax_return, profile, calculation):
     }
     breakdown = {line["rule_key"]: line.get("amount") for line in details.get("breakdown", [])
                  if isinstance(line, dict) and line.get("rule_key")}
+    deductions = _mapping(getattr(profile, "deductions_data", None))
+    wealth = _mapping(getattr(profile, "wealth_data", None))
+    adapted = _adapt_profile(profile, tax_return=tax_return) if profile else None
+    stages = {}
+    gross = _number(_pick(breakdown, "gross_income") or details.get("gross_income"))
+    for level, data in deduction_levels.items():
+        total = _number(details.get(f"{level}_deductions_total"))
+        if total is None or gross is None:
+            continue
+        excluded = sum((_number(data.get(key)) or Decimal(0)) for key in ("medical_expenses", "donations", "child_deduction", "support_deduction", "married_deduction"))
+        regular = total - excluded
+        net = gross - regular
+        adjusted = net - (_number(data.get("medical_expenses")) or Decimal(0)) - (_number(data.get("donations")) or Decimal(0))
+        taxable = _pick(details, "canton_taxable_income", "cantonal_taxable_income", "taxable_income") if level == "canton" else details.get("federal_taxable_income")
+        stages[level] = {"regular": regular, "net": net, "adjusted": adjusted, "taxable": taxable}
+    assets = {
+        "securities": adapted.bank_accounts_balance + adapted.securities_tax_value if adapted else None,
+        "cash": (_number(_pick(wealth, "cash", "cash_value")) or Decimal(0)) + (_number(_pick(wealth, "gold_value", "precious_metals_value")) or Decimal(0)),
+        "life_insurance": wealth.get("life_insurance_value"),
+        "vehicle": sum((_number(item.get("value") if isinstance(item, dict) else item) or Decimal(0)) for item in wealth.get("vehicles") or []),
+        "other": sum((_number(_pick(item, "value", "value_chf") if isinstance(item, dict) else item) or Decimal(0)) for item in wealth.get("other_assets") or []),
+        "debt": abs(_number(breakdown.get("liabilities")) or Decimal(0)),
+    }
     rows = []
+    mapping = get_form_mapping(tax_return.canton_code, tax_return.tax_year)
     for field in config.get("fields", []) if source else []:
+        canonical = mapping.get(field.get("mapping_key"), {})
+        field = {**field, "form_label": canonical.get("form_label", field["form_label"]),
+                 "plain_label": canonical.get("plain_label", field["plain_label"])}
         keys = field["keys"]
         if field["source"] == "income":
             if field["number"] == "101" and _mapping(getattr(profile, "deductions_data", None)).get("spouse_works") == "no":
                 continue
-            values = {"amount": whole_franc(_pick(income, *keys))}
+            value = get_reported_primary_salary(income) if field["number"] == "100" else _pick(income, *keys)
+            values = {"amount": whole_franc(value)}
+        elif field["source"] == "stage":
+            values = {level: whole_franc(_pick(data, *keys)) for level, data in stages.items()}
+        elif field["source"] in ("asset", "wealth", "profile_deduction"):
+            data = {"asset": assets, "wealth": wealth, "profile_deduction": deductions}[field["source"]]
+            values = {"amount": whole_franc(_pick(data, *keys))}
+        elif field["source"] == "child_deduction":
+            if deductions.get("child_residence") == "other":
+                continue
+            values = {level: whole_franc(_pick(data, *keys)) for level, data in deduction_levels.items()}
         elif field["source"] == "calculation":
             values = {"amount": whole_franc(_pick(breakdown, *keys))}
         elif field["source"] == "deduction_sum":
@@ -93,9 +133,15 @@ def get_filing_guide(tax_return, profile, calculation):
                 values[level] = whole_franc(sum(present)) if present else None
         else:
             values = {level: whole_franc(_pick(data, *keys)) for level, data in deduction_levels.items()}
-        if any(value is not None for value in values.values()):
-            rows.append({key: field[key] for key in ("page", "number", "de", "en")} | values)
-    return {"mode": config.get("mode", _FILING_CONFIG["default_mode"]), "source": source, "rows": rows}
+        values = {key: value for key, value in values.items() if value is not None and value != 0}
+        if values:
+            rows.append({key: field[key] for key in ("page", "number", "de", "en")} | {
+                "ziffer": field.get("ziffer", field["number"]),
+                "form_label": field.get("form_label", field["de"]) + (" · Person 1" if field["number"] in ("100", "220", "260") else " · Person 2" if field["number"] in ("101", "240", "261") else ""),
+                "plain_label": field.get("plain_label", field["de"]),
+                "source_label": "Steuerprofil" if field["source"] == "income" else "Steuerberechnung",
+            } | values)
+    return {"mode": config.get("mode", _FILING_CONFIG["default_mode"]), "source": source, "rows": rows, "attachments_checklist": config.get("attachments_checklist", [])}
 
 
 _ASSET_LABELS = {
@@ -122,6 +168,57 @@ _ASSET_LABELS = {
 }
 
 
+def _render_filing_guide(tax_return, profile, calculation, lang, documents, guide):
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, KeepTogether
+
+    de = lang != "en"
+    def t(german, english):
+        return german if de else english
+
+    output = io.BytesIO()
+    title = t("Ausfüllhilfe – nicht beim Steueramt einreichen", "Filing guide – do not submit to the tax office")
+    brand = settings.get_brand_config()
+    doc = SimpleDocTemplate(output, pagesize=A4, leftMargin=42, rightMargin=42,
+                            topMargin=42, bottomMargin=42, title=title,
+                            author=brand["company_legal_name"])
+    header = ParagraphStyle("header", fontName="Helvetica-Bold", fontSize=17, leading=22, spaceAfter=12)
+    heading = ParagraphStyle("heading", fontName="Helvetica-Bold", fontSize=12, leading=16, spaceBefore=12, spaceAfter=6, keepWithNext=True)
+    body = ParagraphStyle("body", fontName="Helvetica", fontSize=10, leading=14, spaceAfter=4)
+    amount_style = ParagraphStyle("amount", fontName="Helvetica-Bold", fontSize=15, leading=19, spaceAfter=3)
+    note = ParagraphStyle("note", fontName="Helvetica", fontSize=8, leading=11, textColor=colors.HexColor("#555555"))
+    def p(text, style=body):
+        return Paragraph(escape(str(text)), style)
+
+    story = [p(title, header), p(f"{brand['brand_name']} · {tax_return.canton_code} · {tax_return.tax_year} · {brand['company_legal_name']}"),
+             p(t("1. Öffne ZHprivateTax oder die Steuersoftware deines Kantons.", "1. Open ZHprivateTax or your canton’s tax software.")),
+             p(t("2. Übertrage die Beträge anhand der Ziffern. Prüfe die Belege.", "2. Transfer the amounts using the form numbers. Check your receipts.")),
+             p(t("3. Reiche die Steuererklärung selbst dort ein.", "3. File the tax return yourself there."))]
+    for page in sorted({row["page"] for row in guide["rows"]}):
+        story.append(p(t(f"Hauptformular, Seite {page}", f"Main form, page {page}"), heading))
+        for row in guide["rows"]:
+            if row["page"] != page:
+                continue
+            label = row["form_label"] if de else row["en"]
+            lines = [Paragraph(f"[ ] <b>{escape('Ziffer ' + row['ziffer'] + ' · ' + label)}</b>", body)]
+            for field, name in (("amount", ""), ("canton", t("Staatssteuer: ", "Cantonal: ")), ("federal", t("Bundessteuer: ", "Federal: "))):
+                if field in row:
+                    lines.append(p(f"{name}{row[field]}", amount_style))
+            lines.append(p(f"{row['plain_label']} · Quelle: {row['source_label']}" if de else "Source: saved return", note))
+            lines.append(Spacer(1, 9))
+            story.append(KeepTogether(lines))
+    story.append(p(t("Beleg-Checkliste", "Document checklist"), heading))
+    receipt_check = rules_data_service.evaluate_receipts(tax_return, profile, documents or [], _mapping(getattr(calculation, "calculation_details", None)))
+    for key in ("required_missing", "attached_ok"):
+        for item in receipt_check[key]:
+            story.append(p("[ ] " + (item["label"] if de else item.get("label_en") or item["label"])))
+    story.append(p(t("Die verbindliche Veranlagung erfolgt durch das Steueramt.", "The tax authority determines the binding assessment."), note))
+    doc.build(story)
+    return output.getvalue()
+
+
 def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lang: str = "de", documents=None) -> bytes:
     """Render the bilingual draft summary used to prepare a tax return."""
     from reportlab.lib import colors
@@ -130,6 +227,11 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak
 
     locale = "en" if str(lang or "de").strip().lower().startswith("en") else "de"
+    guide = get_filing_guide(tax_return, profile, calculation)
+    details = _mapping(getattr(calculation, "calculation_details", None))
+    if guide["source"] and guide["rows"] and ("canton_deductions_list" in details and "federal_deductions_list" in details):
+        return _render_filing_guide(tax_return, profile, calculation, locale, documents, guide)
+
     is_de = locale == "de"
     missing_lbl = 'Nicht angegeben' if is_de else 'Not provided'
 
@@ -245,6 +347,11 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
         ),
     ])
 
+    story.extend([
+        p(t("1. Öffne ZHprivateTax oder die Steuersoftware deines Kantons.", "1. Open ZHprivateTax or your canton’s tax software.")),
+        p(t("2. Übertrage die Beträge anhand der Ziffern und prüfe die Belege.", "2. Transfer the amounts using the form numbers and check your receipts.")),
+        p(t("3. Reiche die Steuererklärung selbst in der kantonalen Software ein.", "3. File your return yourself in the cantonal software.")),
+    ])
     section(t('01  Persönliche Angaben', '01  Taxpayer details'))
     address = ', '.join(str(_raw(personal[k])) for k in ('address_street', 'address_zip', 'address_city') if _raw(personal.get(k))) or personal.get('address')
     table(
@@ -293,19 +400,21 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
     guide = get_filing_guide(tax_return, profile, calculation)
     for page in sorted({item["page"] for item in guide["rows"]}):
         section(t(f'Übertrag ins Hauptformular, Seite {page}', f'Transfer to the main form, page {page}'))
-        rows = [
-            (
-                f'{item["number"]}  {item[locale]}',
-                *(
-                    (str(item["canton"]) if item.get("canton") is not None else missing_lbl,
-                     str(item["federal"]) if item.get("federal") is not None else missing_lbl)
-                    if "amount" not in item else (str(item["amount"]), "—")
-                ),
+        for item in guide["rows"]:
+            if item["page"] != page:
+                continue
+            title = item["form_label"] if is_de else item[locale]
+            story.append(Paragraph(f"[ ] <b>{escape('Ziffer ' + item['ziffer'] + ' · ' + title)}</b>", styles["body"]))
+            amounts = "   ".join(
+                f"{label}{item[key]}" for key, label in (
+                    ("amount", ""), ("canton", t("Kanton: ", "Canton: ")),
+                    ("federal", t("Bund: ", "Federal: "))
+                ) if key in item
             )
-            for item in guide["rows"] if item["page"] == page
-        ]
-        table([t("ZIFFER", "FORM FIELD"), t("STAAT / CHF", "CANTON / CHF"), t("BUND / CHF", "FEDERAL / CHF")],
-              rows, (0.64, 0.18, 0.18))
+            story.append(p(amounts, "section"))
+            if is_de:
+                story.append(p(f"{item['plain_label']} · Quelle: {item['source_label']}", "small"))
+            story.append(Spacer(1, 8))
     if guide["rows"]:
         story.append(p(t("Quelle: Kanton Zürich, Hauptformular 300.", "Source: Canton Zürich, main form 300."), "small"))
 

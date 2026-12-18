@@ -4,6 +4,7 @@ from __future__ import annotations
 import uuid
 from typing import Any, Dict, List, Optional
 
+from app.core.config import settings
 from app.services.canton_transmission.base import CantonTransmissionAdapter, TransmissionResult
 
 
@@ -24,6 +25,10 @@ class ZurichWebserviceAdapter(CantonTransmissionAdapter):
         tax_year = int(getattr(tax_return, "tax_year", 2025) or 2025)
         tx_id = f"ZH-ECH0119-{tax_year}-{str(uuid.uuid4())[:8].upper()}"
 
+        endpoint = (settings.ZH_DIRECT_FILING_PRODUCTION_URL
+                    if settings.ZH_DIRECT_FILING_ENVIRONMENT == "production"
+                    else settings.ZH_DIRECT_FILING_TEST_URL)
+
         return TransmissionResult(
             accepted=True,
             canton_code="ZH",
@@ -34,8 +39,8 @@ class ZurichWebserviceAdapter(CantonTransmissionAdapter):
             message=(
                 "Dein vollständiges eCH-0119 Steuerdossier für den Kanton Zürich ist bereit. "
                 "Da die direkte elektronische Schnittstelle zum kantonalen Steueramt noch nicht freigegeben ist, "
-                "drucke bitte das Hauptformular aus, unterschreibe es handschriftlich und sende es per Post "
-                "zusammen mit deinen Original-Lohnausweisen an dein zuständiges Gemeindesteueramt."
+                "übertrage bitte die Werte aus der Ausfüllhilfe in ZHprivateTax und reiche deine Steuererklärung dort selbst ein. "
+                "Die Ausfüllhilfe darf nicht beim Steueramt eingereicht werden."
             ),
             metadata={
                 "xml_bytes": len(xml_str.encode("utf-8")),
@@ -43,7 +48,10 @@ class ZurichWebserviceAdapter(CantonTransmissionAdapter):
                 "attachment_count": len(attachments),
                 "access_code_supplied": bool(access_code),
                 "zh_webservice_target": "zh-tax@zh.ch (planned 2027)",
-                "filing_method": "postal_filing_or_zhprivatetax",
+                "filing_method": "ausfuellhilfe",
                 "direct_electronic_transmission_active": False,
+                "approval_recorded": settings.ZH_DIRECT_FILING_APPROVED,
+                "endpoint_configured": bool(endpoint),
+                "environment": settings.ZH_DIRECT_FILING_ENVIRONMENT,
             },
         )

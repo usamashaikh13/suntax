@@ -217,8 +217,8 @@ class LocalPreflightValidationService:
                 if xml_total != expected_total:
                     gate4_errors.append(f"Total income XML ({level}: {xml_total}) does not match rounded calculation ({expected_total})")
 
-        # In XML, revenueCalculation netIncome
-        net_el = root.find(".//ech0119:netIncome/ech0119:cantonalTax", namespaces)
+        # In XML, revenueCalculation totalAmountFiscalRevenue
+        net_el = root.find(".//ech0119:totalAmountFiscalRevenue/ech0119:cantonalTax", namespaces)
         xml_taxable = int(net_el.text.strip()) if net_el is not None and net_el.text else 0
         expected_taxable = round_to_whole_franc(calc_taxable)
         if xml_taxable != expected_taxable:

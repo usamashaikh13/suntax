@@ -133,3 +133,26 @@ if __name__ == '__main__':
     import sys
     from pathlib import Path
     Path(sys.argv[1]).write_bytes(generate_tax_return_pdf(*fixture()))
+
+
+def test_zh_filing_guide_uses_form_ziffer_and_whole_francs():
+    from app.services.pdf_export_service import get_filing_guide
+
+    tr, profile, calc = fixture()
+    tr.canton_code = "ZH"
+    tr.tax_year = 2025
+    profile.income_data = {"net_salary": 62055.99, "employment_income_spouse": 0}
+    calc.calculation_details = {
+        "breakdown": [{"rule_key": "asset_yield", "amount": 20.70}],
+        "canton_deductions_list": [{"code": "health_insurance", "amount": 2900}],
+        "federal_deductions_list": [{"code": "health_insurance", "amount": 1800}],
+    }
+    rows = get_filing_guide(tr, profile, calc)["rows"]
+    by_number = {row["number"]: row for row in rows}
+    assert by_number["100"]["ziffer"] == "1.1"
+    assert by_number["100"]["amount"] == 62055
+    assert "101" not in by_number
+    assert by_number["150"]["ziffer"] == "4.1"
+    assert by_number["150"]["amount"] == 20
+    assert by_number["270"]["canton"] == 2900
+    assert by_number["270"]["federal"] == 1800

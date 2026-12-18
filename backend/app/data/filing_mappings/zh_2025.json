@@ -1,0 +1,683 @@
+{
+  "canton": "ZH",
+  "tax_year": 2025,
+  "form": "Kanton Zürich, Steuererklärung Formular 300",
+  "status": "Form 300 (2025) references checked against published PDF; ZHprivateTax verification pending; unsupported fields remain draft.",
+  "source": "https://stadt.winterthur.ch/themen/leben-in-winterthur/arbeit-steuern/steuern/datei/300-ste-zh-2024-ha-def.pdf",
+  "amount_format": "whole francs, no thousands separator in PDF, rounded down",
+  "fields": [
+    {
+      "key": "personal.children_in_household",
+      "ziffer": "Seite 1",
+      "code": null,
+      "form_page": 1,
+      "order": 1,
+      "ech0119": {
+        "path": null,
+        "note": "Personendaten/Kinder: in personDataPartner1/2, childData, disabledPersonSupport abbilden (siehe XSD)"
+      },
+      "form_label": "Kinder im Haushalt (Vorname, Name, Geburtsdatum, Schule/Lehrfirma, Ende Ausbildung, Unterhalt vom anderen Elternteil ja/nein)",
+      "plain_label": "Kinder im Haushalt (Vorname, Name, Geburtsdatum, Schule/Lehrfirma, Ende Ausbildung, Unterhalt vom anderen Elternteil ja/nein)"
+    },
+    {
+      "key": "personal.supported_persons",
+      "ziffer": "Seite 1",
+      "code": null,
+      "form_page": 1,
+      "order": 2,
+      "ech0119": {
+        "path": null,
+        "note": "Personendaten/Kinder: in personDataPartner1/2, childData, disabledPersonSupport abbilden (siehe XSD)"
+      },
+      "form_label": "Unterstützte Personen (Name, Geburtsjahr, Adresse, Unterstützungsbetrag)",
+      "plain_label": "Unterstützte Personen (Name, Geburtsjahr, Adresse, Unterstützungsbetrag)"
+    },
+    {
+      "key": "personal.pension_fund_member",
+      "ziffer": "Seite 1",
+      "code": null,
+      "form_page": 1,
+      "order": 3,
+      "note": "Steuert den Versicherungsabzug (Ziffer 15): mit PK/3a 2'900, ohne 4'350 (Kanton)",
+      "ech0119": {
+        "path": null,
+        "note": "Personendaten/Kinder: in personDataPartner1/2, childData, disabledPersonSupport abbilden (siehe XSD)"
+      },
+      "form_label": "Ordentliche Beiträge an die Pensionskasse (2. Säule): ja/nein",
+      "plain_label": "Ordentliche Beiträge an die Pensionskasse (2. Säule): ja/nein"
+    },
+    {
+      "key": "income.main_employment",
+      "ziffer": "1.1",
+      "code": "100/101",
+      "form_page": 2,
+      "order": 4,
+      "person": [
+        "P1",
+        "P2"
+      ],
+      "note": "Lohnausweis Ziffer 11 (Nettolohn)",
+      "ech0119": {
+        "path": "mainForm/revenue/employedMainRevenue",
+        "type": "partnerAmountType"
+      },
+      "form_label": "Haupterwerb",
+      "plain_label": "Dein Lohn (Nettolohn, Lohnausweis Ziffer 11)"
+    },
+    {
+      "key": "income.side_employment",
+      "ziffer": "1.2",
+      "code": "102/103",
+      "form_page": 2,
+      "order": 5,
+      "person": [
+        "P1",
+        "P2"
+      ],
+      "ech0119": {
+        "path": "mainForm/revenue/employedSidelineRevenue",
+        "type": "partnerAmountType"
+      },
+      "form_label": "Nebenerwerb",
+      "plain_label": "Lohn aus einem Nebenjob"
+    },
+    {
+      "key": "income.ahv_iv_pension",
+      "ziffer": "3.1",
+      "code": "130/131",
+      "form_page": 2,
+      "order": 6,
+      "person": [
+        "P1",
+        "P2"
+      ],
+      "ech0119": {
+        "path": "mainForm/revenue/insuranceAHVIV100Amount",
+        "type": "partnerAmountType",
+        "note": "Rentenart in revenue/insuranceAHVIV100"
+      },
+      "form_label": "AHV- / IV-Renten (100%)",
+      "plain_label": "AHV- oder IV-Rente"
+    },
+    {
+      "key": "income.other_pensions",
+      "ziffer": "3.2",
+      "code": "134-137",
+      "form_page": 2,
+      "order": 7,
+      "person": [
+        "P1",
+        "P2"
+      ],
+      "ech0119": {
+        "path": "mainForm/revenue/pension1Partner1 | pension2FPartner1 | pension1Partner2 | pension2FPartner2",
+        "type": "pensionType"
+      },
+      "form_label": "Renten / Pensionen",
+      "plain_label": "Rente der Pensionskasse oder andere Renten"
+    },
+    {
+      "key": "income.unemployment",
+      "ziffer": "3.3",
+      "code": "140/141",
+      "form_page": 2,
+      "order": 8,
+      "person": [
+        "P1",
+        "P2"
+      ],
+      "ech0119": {
+        "path": "mainForm/revenue/unemploymentInsurance",
+        "type": "partnerAmountType"
+      },
+      "form_label": "Erwerbsausfallentschädigungen aus Arbeitslosenversicherung",
+      "plain_label": "Geld von der Arbeitslosenkasse"
+    },
+    {
+      "key": "income.allowances_daily",
+      "ziffer": "3.4",
+      "code": "142/143",
+      "form_page": 2,
+      "order": 9,
+      "person": [
+        "P1",
+        "P2"
+      ],
+      "note": "Nur wenn nicht schon im Lohnausweis",
+      "ech0119": {
+        "path": "mainForm/revenue/childAllowances",
+        "type": "partnerAmountType"
+      },
+      "form_label": "Kinder- und Familienzulagen, Mutterschaftsentschädigungen, Taggelder",
+      "plain_label": "Kinderzulagen oder Taggelder (wenn nicht im Lohnausweis)"
+    },
+    {
+      "key": "income.securities",
+      "ziffer": "4.1",
+      "code": "150",
+      "form_page": 2,
+      "order": 10,
+      "note": "Total aus Wertschriftenverzeichnis (inkl. Bankzins)",
+      "ech0119": {
+        "path": "mainForm/revenue/securitiesRevenue",
+        "type": "taxAmountType"
+      },
+      "form_label": "Ertrag aus Wertschriften, Guthaben und Lotterien",
+      "plain_label": "Zinsen und Dividenden (aus dem Wertschriftenverzeichnis)"
+    },
+    {
+      "key": "income.qualified_participations",
+      "ziffer": "4.2",
+      "code": "151",
+      "form_page": 2,
+      "order": 11,
+      "ech0119": {
+        "path": "mainForm/revenue/securitiesRevenueQualified",
+        "type": "moneytype1"
+      },
+      "form_label": "Davon aus qualifizierten Beteiligungen",
+      "plain_label": "Davon aus grossen Firmenbeteiligungen (ab 10 %)"
+    },
+    {
+      "key": "income.alimony_partner",
+      "ziffer": "5.1",
+      "code": "160",
+      "form_page": 2,
+      "order": 12,
+      "ech0119": {
+        "path": "mainForm/revenue/restRevenueAlimony",
+        "type": "moneytype1"
+      },
+      "form_label": "Unterhaltsbeiträge vom geschiedenen / getrennten Ehegatten / Partn.",
+      "plain_label": "Unterhalt, den du vom Ex-Partner bekommst"
+    },
+    {
+      "key": "income.alimony_children",
+      "ziffer": "5.2",
+      "code": "161",
+      "form_page": 2,
+      "order": 13,
+      "ech0119": {
+        "path": "mainForm/revenue/restRevenueAlimonyChild",
+        "type": "moneytype1"
+      },
+      "form_label": "Unterhaltsbeiträge für minderjährige Kinder (bis zum Monat der Volljährigkeit)",
+      "plain_label": "Unterhalt für deine Kinder, den du bekommst"
+    },
+    {
+      "key": "income.other",
+      "ziffer": "5.4",
+      "code": "163",
+      "form_page": 2,
+      "order": 14,
+      "ech0119": {
+        "path": "mainForm/revenue/restRevenueFreeText + restRevenueFreeTextAmount",
+        "type": "string + moneytype1"
+      },
+      "form_label": "Weitere Einkünfte, nähere Bezeichnung",
+      "plain_label": "Andere Einnahmen"
+    },
+    {
+      "key": "income.total",
+      "ziffer": "7",
+      "code": "199",
+      "form_page": 2,
+      "order": 15,
+      "ech0119": {
+        "path": "mainForm/revenue/totalAmountRevenue (auch revenueCalculation/totalAmountRevenue)",
+        "type": "taxAmountType"
+      },
+      "form_label": "Total der Einkünfte, zu übertragen auf Seite 3, Ziffer 19",
+      "plain_label": "Alle Einnahmen zusammen"
+    },
+    {
+      "key": "deduction.professional_expenses",
+      "ziffer": "11.1 / 11.2",
+      "code": "220/240",
+      "form_page": 3,
+      "order": 16,
+      "person": [
+        "P1",
+        "P2"
+      ],
+      "note": "Summe Fahrkosten + Verpflegung + übrige Berufskosten + Nebenerwerb",
+      "ech0119": {
+        "path": "mainForm/deduction/jobExpensesPartner1 | jobExpensesPartner2",
+        "type": "taxAmountType"
+      },
+      "form_label": "Berufsauslagen bei unselbständiger Erwerbstätigkeit",
+      "plain_label": "Kosten für die Arbeit (Total aus Formular Berufsauslagen)"
+    },
+    {
+      "key": "deduction.debt_interest",
+      "ziffer": "12",
+      "code": "250",
+      "form_page": 3,
+      "order": 17,
+      "ech0119": {
+        "path": "mainForm/deduction/amountLiabilitiesInterest",
+        "type": "taxAmountType"
+      },
+      "form_label": "Schuldzinsen (soweit nicht schon unter Ziff. 2 abgezogen)",
+      "plain_label": "Zinsen für Kredite"
+    },
+    {
+      "key": "deduction.alimony_partner_paid",
+      "ziffer": "13.1",
+      "code": "254",
+      "form_page": 3,
+      "order": 18,
+      "ech0119": {
+        "path": "mainForm/deduction/paymentAlimony",
+        "type": "taxAmountType"
+      },
+      "form_label": "Unterhaltsbeiträge an den geschiedenen oder getrennt lebenden Ehegatten / Partn.",
+      "plain_label": "Unterhalt, den du dem Ex-Partner zahlst"
+    },
+    {
+      "key": "deduction.alimony_children_paid",
+      "ziffer": "13.2",
+      "code": "255",
+      "form_page": 3,
+      "order": 19,
+      "ech0119": {
+        "path": "mainForm/deduction/paymentAlimonyChild",
+        "type": "taxAmountType"
+      },
+      "form_label": "Unterhaltsbeiträge für minderjährige Kinder (bis zum Monat der Volljährigkeit)",
+      "plain_label": "Unterhalt, den du für Kinder zahlst"
+    },
+    {
+      "key": "deduction.pillar3a",
+      "ziffer": "14.1 / 14.2",
+      "code": "260-263",
+      "form_page": 3,
+      "order": 20,
+      "person": [
+        "P1",
+        "P2"
+      ],
+      "ech0119": {
+        "path": "mainForm/deduction/provision3aPartner1Deduction | provision3aPartner2Deduction",
+        "type": "taxAmountType",
+        "note": "Effektive Einzahlung: provision3aPartner1Effective / provision3aPartner2Effective (262/263, moneytype1)"
+      },
+      "form_label": "Beiträge an anerkannte Formen der geb. Selbstvorsorge (3. Säule a)",
+      "plain_label": "Einzahlung Säule 3a"
+    },
+    {
+      "key": "deduction.insurance_premiums",
+      "ziffer": "15",
+      "code": "270",
+      "form_page": 3,
+      "order": 21,
+      "note": "Krankenkasse; Maximalbetrag gemäss Pensionskasse ja/nein",
+      "ech0119": {
+        "path": "mainForm/deduction/insuranceAndInterest",
+        "type": "taxAmountType"
+      },
+      "form_label": "Versicherungsprämien, Zinsen von Sparkapitalien",
+      "plain_label": "Krankenkasse und Versicherungen"
+    },
+    {
+      "key": "deduction.ahv_bvg_buyin",
+      "ziffer": "16.1",
+      "code": "280",
+      "form_page": 3,
+      "order": 22,
+      "ech0119": {
+        "path": "mainForm/deduction/furtherDeductionProvision",
+        "type": "taxAmountType"
+      },
+      "form_label": "Beiträge an die AHV, IV und 2. Säule, sofern nicht unter Ziff. 1 und 2 abgezogen",
+      "plain_label": "Einkauf in die Pensionskasse"
+    },
+    {
+      "key": "deduction.further_education",
+      "ziffer": "16.2",
+      "code": "292",
+      "form_page": 3,
+      "order": 23,
+      "ech0119": {
+        "path": "mainForm/deduction/furtherDeductionJobOrientedFurtherEducationCost",
+        "type": "taxAmountType",
+        "note": "Standard nennt Code 291, Formular 2024 nennt 292 – am Formular 2025 prüfen"
+      },
+      "form_label": "Berufsorientierte Aus- und Weiterbildungskosten",
+      "plain_label": "Kurse und Weiterbildung für den Beruf"
+    },
+    {
+      "key": "deduction.wealth_management",
+      "ziffer": "16.3",
+      "code": "283",
+      "form_page": 3,
+      "order": 24,
+      "ech0119": {
+        "path": "mainForm/deduction/furtherDeductionFinancialManagement",
+        "type": "taxAmountType"
+      },
+      "form_label": "Kosten für die Verwaltung des beweglichen Privatvermögens",
+      "plain_label": "Bank- und Depotgebühren"
+    },
+    {
+      "key": "deduction.disability_costs",
+      "ziffer": "16.4",
+      "code": "3160",
+      "form_page": 3,
+      "order": 25,
+      "ech0119": {
+        "path": "mainForm/deduction/furtherDeductionHandicap",
+        "type": "taxAmountType",
+        "note": "Schreibweise exakt aus XSD übernehmen (Tabelle: Handycap, Diagramm: Handicap)"
+      },
+      "form_label": "Behinderungsbedingte Kosten",
+      "plain_label": "Kosten wegen einer Behinderung"
+    },
+    {
+      "key": "deduction.childcare",
+      "ziffer": "16.6",
+      "code": "376",
+      "form_page": 3,
+      "order": 26,
+      "ech0119": {
+        "path": "mainForm/deduction/furtherDeductionNonparentalSuperVision",
+        "type": "taxAmountType",
+        "note": "Schreibweise exakt aus XSD übernehmen"
+      },
+      "form_label": "Abzug für fremdbetreute Kinder (Jahrg. 2011-2025)",
+      "plain_label": "Kita, Hort, Tagesmutter"
+    },
+    {
+      "key": "deduction.two_earner",
+      "ziffer": "17",
+      "code": "290",
+      "form_page": 3,
+      "order": 27,
+      "ech0119": {
+        "path": "mainForm/deduction/employmentBothPartner",
+        "type": "taxAmountType",
+        "note": "Schreibweise exakt aus XSD übernehmen"
+      },
+      "form_label": "Sonderabzug bei Erwerbstätigkeit beider Ehegatten/Partn.",
+      "plain_label": "Abzug, wenn beide arbeiten"
+    },
+    {
+      "key": "deduction.total",
+      "ziffer": "18",
+      "code": "299",
+      "form_page": 3,
+      "order": 28,
+      "ech0119": {
+        "path": "mainForm/deduction/totalAmountDeduction (auch revenueCalculation/totalAmountDeduction)",
+        "type": "taxAmountType"
+      },
+      "form_label": "Total der Abzüge, zu übertragen in Ziffer 20",
+      "plain_label": "Alle Abzüge zusammen"
+    },
+    {
+      "key": "income.net",
+      "ziffer": "21",
+      "code": "310",
+      "form_page": 3,
+      "order": 29,
+      "ech0119": {
+        "path": "mainForm/revenueCalculation/netIncome",
+        "type": "taxAmountType"
+      },
+      "form_label": "Nettoeinkommen",
+      "plain_label": "Einnahmen minus Abzüge"
+    },
+    {
+      "key": "deduction.medical_costs",
+      "ziffer": "22.1",
+      "code": "320",
+      "form_page": 3,
+      "order": 30,
+      "ech0119": {
+        "path": "mainForm/revenueCalculation/deductionDiseaseAndAccident",
+        "type": "taxAmountType"
+      },
+      "form_label": "Krankheits- und Unfallkosten",
+      "plain_label": "Arzt-, Zahnarzt- und Spitalkosten (über Selbstbehalt)"
+    },
+    {
+      "key": "deduction.donations",
+      "ziffer": "22.2",
+      "code": "324",
+      "form_page": 3,
+      "order": 31,
+      "ech0119": {
+        "path": "mainForm/revenueCalculation/deductionCharity",
+        "type": "taxAmountType"
+      },
+      "form_label": "Gemeinnützige Zuwendungen",
+      "plain_label": "Spenden"
+    },
+    {
+      "key": "income.net_pure",
+      "ziffer": "23",
+      "code": "350",
+      "form_page": 3,
+      "order": 32,
+      "ech0119": {
+        "path": "mainForm/revenueCalculation/adjustedNetIncome",
+        "type": "taxAmountType"
+      },
+      "form_label": "Reineinkommen",
+      "plain_label": "Einkommen nach Arzt- und Spendenabzug"
+    },
+    {
+      "key": "deduction.children",
+      "ziffer": "24.1",
+      "code": "370/372",
+      "form_page": 3,
+      "order": 33,
+      "ech0119": {
+        "path": "mainForm/revenueCalculation/socialDeductionHomeChild | socialDeductionExternalChild",
+        "type": "taxAmountType"
+      },
+      "form_label": "Abzug für Kinder in Ihrem Haushalt / ausserhalb Ihres Haushaltes",
+      "plain_label": "Abzug für deine Kinder"
+    },
+    {
+      "key": "deduction.supported_persons",
+      "ziffer": "24.2",
+      "code": "374",
+      "form_page": 3,
+      "order": 34,
+      "ech0119": {
+        "path": "mainForm/revenueCalculation/socialDeductionSupportedPerson",
+        "type": "taxAmountType"
+      },
+      "form_label": "Abzug für unterstützte Personen",
+      "plain_label": "Abzug, wenn du jemanden unterstützt"
+    },
+    {
+      "key": "income.taxable",
+      "ziffer": "25",
+      "code": "390",
+      "form_page": 3,
+      "order": 35,
+      "ech0119": {
+        "path": "mainForm/revenueCalculation/totalAmountFiscalRevenue",
+        "type": "taxAmountType"
+      },
+      "form_label": "Steuerbares Einkommen gesamt",
+      "plain_label": "Einkommen, auf das du Steuern zahlst"
+    },
+    {
+      "key": "assets.securities_cash_accounts",
+      "ziffer": "30.1",
+      "code": "400",
+      "form_page": 4,
+      "order": 36,
+      "note": "Total aus Wertschriftenverzeichnis (Bankkonten nur einmal zählen!)",
+      "ech0119": {
+        "path": "mainForm/asset/movablePropertySecuritiesAndAssets",
+        "type": "privateBusinessType"
+      },
+      "form_label": "Wertschriften und Guthaben",
+      "plain_label": "Bankkonten, Aktien, Fonds (aus dem Wertschriftenverzeichnis)"
+    },
+    {
+      "key": "assets.cash_gold",
+      "ziffer": "30.2",
+      "code": "404",
+      "form_page": 4,
+      "order": 37,
+      "ech0119": {
+        "path": "mainForm/asset/movablePropertyCashValue",
+        "type": "privateBusinessType"
+      },
+      "form_label": "Bargeld, Gold und andere Edelmetalle",
+      "plain_label": "Bargeld und Gold"
+    },
+    {
+      "key": "assets.life_insurance",
+      "ziffer": "30.3",
+      "code": "406",
+      "form_page": 4,
+      "order": 38,
+      "ech0119": {
+        "path": "mainForm/asset/movablePropertyLifeInsurances (0..n) + moveablePropertyLifeInsurancesTotal",
+        "type": "moveablePropertyLifeInsuranceType / moneytype1"
+      },
+      "form_label": "Lebens- und Rentenversicherungen (Steuerwert gem. Bescheinigung der Versicherungsges.)",
+      "plain_label": "Lebensversicherung (Rückkaufswert)"
+    },
+    {
+      "key": "assets.vehicles",
+      "ziffer": "30.4",
+      "code": "412",
+      "form_page": 4,
+      "order": 39,
+      "ech0119": {
+        "path": "mainForm/asset/movablePropertyVehicle",
+        "type": "privateBusinessType"
+      },
+      "form_label": "Motorfahrzeuge",
+      "plain_label": "Eigenes Auto oder Motorrad"
+    },
+    {
+      "key": "assets.other",
+      "ziffer": "30.6",
+      "code": "416",
+      "form_page": 4,
+      "order": 40,
+      "ech0119": {
+        "path": "mainForm/asset/movablePropertyFreeTextAmount",
+        "type": "privateBusinessType"
+      },
+      "form_label": "Übrige Vermögenswerte",
+      "plain_label": "Anderes Vermögen"
+    },
+    {
+      "key": "assets.total",
+      "ziffer": "33",
+      "code": "460",
+      "form_page": 4,
+      "order": 41,
+      "ech0119": {
+        "path": "mainForm/asset/totalAmountAssets",
+        "type": "privateBusinessType"
+      },
+      "form_label": "Total der Vermögenswerte",
+      "plain_label": "Ganzes Vermögen"
+    },
+    {
+      "key": "assets.debts",
+      "ziffer": "34",
+      "code": "470",
+      "form_page": 4,
+      "order": 42,
+      "ech0119": {
+        "path": "mainForm/asset/totalAmountLiabilities",
+        "type": "privateBusinessType"
+      },
+      "form_label": "Schulden",
+      "plain_label": "Schulden"
+    },
+    {
+      "key": "assets.taxable",
+      "ziffer": "35",
+      "code": "490",
+      "form_page": 4,
+      "order": 43,
+      "ech0119": {
+        "path": "mainForm/asset/totalAmountFiscalAssets",
+        "type": "privateBusinessType"
+      },
+      "form_label": "Steuerbares Vermögen gesamt",
+      "plain_label": "Vermögen, auf das du Steuern zahlst"
+    },
+    {
+      "key": "special.capital_payments",
+      "ziffer": "40",
+      "code": "510",
+      "form_page": 4,
+      "order": 44,
+      "ech0119": {
+        "path": "mainForm/benefit/paymentAmountTotal",
+        "type": "moneytype1"
+      },
+      "form_label": "Kapitalleistungen",
+      "plain_label": "Kapitalauszahlung (z.B. aus Pensionskasse oder 3a)"
+    },
+    {
+      "key": "special.gifts_inheritance_received",
+      "ziffer": "50.1",
+      "code": "516",
+      "form_page": 4,
+      "order": 45,
+      "ech0119": {
+        "path": null,
+        "type": null,
+        "note": "Kein eindeutiges Element gefunden (restBenefitType, restSource=1 Schenkung?) – im XSD klären"
+      },
+      "form_label": "Schenkungen, Erbvorbezug, Erbschaften … erhalten",
+      "plain_label": "Erhaltene Erbschaft oder Schenkung"
+    },
+    {
+      "key": "signature",
+      "ziffer": "Seite 4",
+      "code": null,
+      "form_page": 4,
+      "order": 46,
+      "note": "Hinweis in Ausfüllhilfe: unterschreiben bzw. in ZHprivateTax freigeben",
+      "ech0119": {
+        "path": null,
+        "note": "Personendaten/Kinder: in personDataPartner1/2, childData, disabledPersonSupport abbilden (siehe XSD)"
+      },
+      "form_label": "Ort, Datum, Unterschrift Person 1 und Person 2",
+      "plain_label": "Ort, Datum, Unterschrift Person 1 und Person 2"
+    }
+  ],
+  "attachments_checklist": [
+    "Lohnausweis (je Arbeitgeber)",
+    "Formular Berufsauslagen (von SunTax erstellt)",
+    "Wertschriften- und Guthabenverzeichnis (von SunTax erstellt) inkl. Bank-/Steuerauszüge per 31.12.",
+    "Bescheinigung Säule 3a",
+    "Bescheinigung PK-Einkauf (falls vorhanden)",
+    "Belege Weiterbildung (falls Abzug)",
+    "Belege Krankheitskosten (nur falls Abzug über Selbstbehalt)",
+    "Spendenbescheinigungen (falls Abzug)",
+    "Belege Kinderbetreuung (falls Abzug)",
+    "Schuldzinsausweis (falls vorhanden)"
+  ],
+  "ech0119": {
+    "version": "4.0.0",
+    "root": "taxDeclaration (header + content); Hauptformular unter content/mainForm",
+    "types": {
+      "partnerAmountType": "partner1Amount, partner2Amount (moneytype1) + cantonExtension",
+      "taxAmountType": "cantonalTax, federalTax (moneytype1) + cantonExtension"
+    },
+    "rules": [
+      "Pfade sind logisch (mainForm/...); exakte Verschachtelung und Schreibweise aus eCH-0119-4-0-0.xsd übernehmen",
+      "cantonalTax und federalTax immer beide füllen (wo unterschiedlich: Kanton und Bund getrennt)",
+      "Ganze Franken; leere Werte leer lassen, nicht 0",
+      "Jede Datei gegen das offizielle XSD validieren"
+    ],
+    "source": "https://www.ech.ch/sites/default/files/dosvers/hauptdokument/STAN_d_DEF_2021-03-08_eCH-0119_V4.0.0_E-Tax%20Filing_1.pdf"
+  },
+  "pdf_line_format": "Ziffer {ziffer} · «{form_label}» → {betrag}  |  darunter klein: {plain_label} · Quelle: {quelle}"
+}

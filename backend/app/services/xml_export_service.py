@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.config import settings
+from app.services.filing_mapping_service import get_form_mapping, mapped_xml_element
+from app.services.tax_engine_service import _adapt_profile
 
 logger = logging.getLogger(__name__)
 
@@ -750,7 +752,10 @@ class Ech0119ExportService:
 
         # ── REVENUE (Page 2) ──────────────────────────────────────────────────
         revenue = _sub(main_form, "revenue")
-        emp_rev = _sub(revenue, "employedMainRevenue")
+        form_mapping = get_form_mapping(canton_code, tax_year)
+        emp_rev = _sub(revenue, mapped_xml_element(
+            form_mapping, "income.main_employment", "mainForm/revenue", "employedMainRevenue"
+        ))
         reported_salary = get_reported_primary_salary(inc)
         salary_p1 = _num(reported_salary)
         if reported_salary is not None:
@@ -764,6 +769,10 @@ class Ech0119ExportService:
             if reported_spouse_salary is not None:
                 salary_p2 = _num(reported_spouse_salary)
                 _sub(emp_rev, "partner2Amount", salary_p2)
+
+        for tag, value in (("employedSidelineRevenue", inc.get("side_job_income")), ("insuranceAHVIV100Amount", inc.get("ahv_pension") or inc.get("pension_income")), ("childAllowances", inc.get("daily_allowances"))):
+            if value is not None and _num(value):
+                _sub(_sub(revenue, tag), "partner1Amount", _num(value))
 
         raw_sec_income = next(
             (value for value in (
@@ -780,8 +789,12 @@ class Ech0119ExportService:
                 break
         sec_income = _num(raw_sec_income)
         if raw_sec_income is not None:
-            _pair(_sub(revenue, "securitiesRevenue"), sec_income, sec_income)
+            _pair(_sub(revenue, mapped_xml_element(form_mapping, "income.securities", "mainForm/revenue", "securitiesRevenue")), sec_income, sec_income)
 
+        if _num(inc.get("alimony_received")):
+            _sub(revenue, "restRevenueAlimony", _num(inc.get("alimony_received")))
+        if _num(inc.get("other_income")):
+            _sub(revenue, "restRevenueFreeTextAmount", _num(inc.get("other_income")))
         other_inc = _num(inc.get("alimony_received") or 0) + _num(inc.get("self_employment_income") or 0) + _num(inc.get("pension_income") or 0)
         reported_total = _first_reported(results.get("gross_income"), details.get("gross_income"))
         tot_rev_c = _num(reported_total) if reported_total is not None else salary_p1 + salary_p2 + sec_income + other_inc
@@ -887,6 +900,16 @@ class Ech0119ExportService:
             if spouse_job_c or spouse_job_f:
                 _pair(_sub(deduction, "jobExpensesPartner2"), spouse_job_c, spouse_job_f)
 
+        def emit_deduction(parent, name, code):
+            cantonal = _find_ded(canton_ded_list, code)
+            federal = _find_ded(federal_ded_list, code)
+            if cantonal or federal:
+                if cantonal is None or federal is None:
+                    raise ValueError(f"Incomplete cantonal/federal deduction: {code}")
+                _pair(_sub(parent, name), cantonal, federal)
+
+        emit_deduction(deduction, "amountLiabilitiesInterest", "debt_interest")
+
         # Pillar 3a partner 1
         p3a_p1_c = _find_ded(canton_ded_list, "pillar3a")
         if p3a_p1_c is None:
@@ -927,7 +950,7 @@ class Ech0119ExportService:
             ins_f = 0
 
         if ins_c > 0 or ins_f > 0:
-            ins_el = _sub(deduction, "insuranceAndInterest")
+            ins_el = _sub(deduction, mapped_xml_element(form_mapping, "deduction.insurance_premiums", "mainForm/deduction", "insuranceAndInterest"))
             _pair(ins_el, ins_c, ins_f)
 
         donations_c = _find_ded(canton_ded_list, "donations")
@@ -943,11 +966,23 @@ class Ech0119ExportService:
                 )
             donations_f = 0
 
+        for name, code in (
+            ("furtherDeductionProvision", "pension_buyin"),
+            ("furtherDeductionJobOrientedFurtherEducationCost", "education"),
+            ("furtherDeductionFreeTextAmount", "party_donations"),
+            ("furtherDeductionNonparentalSuperVision", "childcare_costs"),
+            ("employmentBothPartner", "two_earner"),
+        ):
+            emit_deduction(deduction, name, code)
+
         # Totals
         tot_ded_c = _num(details.get("canton_deductions_total")) if details.get("canton_deductions_total") is not None else (job_expenses_c + p3a_p1_c + ins_c + donations_c)
         tot_ded_f = _num(details.get("federal_deductions_total")) if details.get("federal_deductions_total") is not None else (job_expenses_f + p3a_p1_f + ins_f + donations_f)
+        additional_and_social = ("medical_expenses", "donations", "child_deduction", "support_deduction", "married_deduction")
+        regular_c = tot_ded_c - sum(_find_ded(canton_ded_list, code) or 0 for code in additional_and_social)
+        regular_f = tot_ded_f - sum(_find_ded(federal_ded_list, code) or 0 for code in additional_and_social)
         tot_ded = _sub(deduction, "totalAmountDeduction")
-        _pair(tot_ded, tot_ded_c, tot_ded_f)
+        _pair(tot_ded, regular_c, regular_f)
 
         if p3a_p1_c > 0:
             _sub(deduction, "provision3aPartner1Effective", p3a_p1_c)
@@ -958,39 +993,34 @@ class Ech0119ExportService:
         _pair(r_tot, tot_rev_c, tot_rev_f)
 
         d_tot = _sub(rev_calc, "totalAmountDeduction")
-        _pair(d_tot, tot_ded_c, tot_ded_f)
+        _pair(d_tot, regular_c, regular_f)
 
-        calc_taxable_c = _num(
-            getattr(calculation, "taxable_income", None)
-            or details.get("cantonal_taxable_income")
-            or details.get("taxable_income")
-            or results.get("cantonal_taxable_income")
-            or results.get("taxable_income")
+        calc_taxable_c = _first_reported(
+            getattr(calculation, "taxable_income", None), details.get("canton_taxable_income"),
+            details.get("cantonal_taxable_income"), details.get("taxable_income"),
+            results.get("cantonal_taxable_income"), results.get("taxable_income"),
         )
-        calc_taxable_f = _num(
-            getattr(calculation, "federal_taxable_income", None)
-            or details.get("federal_taxable_income")
-            or results.get("federal_taxable_income")
+        calc_taxable_f = _first_reported(
+            getattr(calculation, "federal_taxable_income", None), details.get("federal_taxable_income"),
+            results.get("federal_taxable_income"),
         )
-        # Net income (Reineinkommen) is gross revenue minus allowable deductions
-        net_c = calc_taxable_c if calc_taxable_c > 0 else max(0, tot_rev_c - tot_ded_c)
-        if calc_taxable_f > 0:
-            net_f = calc_taxable_f
-        elif tot_ded_f != tot_ded_c or tot_rev_f != tot_rev_c:
-            net_f = max(0, tot_rev_f - tot_ded_f)
-        else:
-            net_f = net_c
-        net_c = max(0, net_c)
-        net_f = max(0, net_f)
-
-        net_el = _sub(rev_calc, "netIncome")
-        _pair(net_el, net_c, net_f)
-
-        adj_el = _sub(rev_calc, "adjustedNetIncome")
-        _pair(adj_el, net_c, net_f)
-
-        fisc_rev = _sub(rev_calc, "totalAmountFiscalRevenue")
-        _pair(fisc_rev, net_c, net_f)
+        net_c = tot_rev_c - regular_c
+        net_f = tot_rev_f - regular_f
+        _pair(_sub(rev_calc, "netIncome"), net_c, net_f)
+        emit_deduction(rev_calc, "deductionDiseaseAndAccident", "medical_expenses")
+        emit_deduction(rev_calc, "deductionCharity", "donations")
+        adjusted_c = net_c - (_find_ded(canton_ded_list, "medical_expenses") or 0) - donations_c
+        adjusted_f = net_f - (_find_ded(federal_ded_list, "medical_expenses") or 0) - donations_f
+        _pair(_sub(rev_calc, "adjustedNetIncome"), adjusted_c, adjusted_f)
+        # Explicitly separate supported social deductions. Household allocation
+        # requires child-specific custody information; do not guess it.
+        if ded.get("child_residence", pd.get("child_residence", "me")) != "other":
+            emit_deduction(rev_calc, "socialDeductionHomeChild", "child_deduction")
+        emit_deduction(rev_calc, "socialDeductionSupportedPerson", "support_deduction")
+        emit_deduction(rev_calc, "socialDeductionPartner", "married_deduction")
+        _pair(_sub(rev_calc, "totalAmountFiscalRevenue"),
+              max(0, _num(calc_taxable_c) if calc_taxable_c is not None else tot_rev_c - tot_ded_c),
+              max(0, _num(calc_taxable_f) if calc_taxable_f is not None else tot_rev_f - tot_ded_f))
 
         # ── ASSETS (Page 4) ───────────────────────────────────────────────────
         asset = _sub(main_form, "asset")
@@ -1025,8 +1055,22 @@ class Ech0119ExportService:
                     gross_wealth_val = _num(line.get("amount"))
                 if line.get("rule_key") == "liabilities":
                     debts_val = abs(_num(line.get("amount")))
+        adapted = _adapt_profile(profile, tax_return=tax_return)
+        cash_value = _num(wealth.get("cash") or wealth.get("cash_value")) + _num(wealth.get("gold_value") or wealth.get("precious_metals_value"))
+        vehicle_value = sum(_num(item.get("value") if isinstance(item, dict) else item) for item in wealth.get("vehicles") or [])
+        listed_other = sum(_num(item.get("value") or item.get("value_chf")) if isinstance(item, dict) else _num(item) for item in wealth.get("other_assets") or [])
+        securities_value = int(adapted.bank_accounts_balance + adapted.securities_tax_value)
+        if gross_wealth_val is not None and not (bank_accounts_list or securities_positions_list or cash_value or vehicle_value or adapted.other_assets or adapted.real_estate_tax_value):
+            securities_value = gross_wealth_val
+        if securities_value:
+            _sub(_sub(asset, "movablePropertySecuritiesAndAssets"), "fiscalValue", securities_value)
+        if cash_value:
+            _sub(_sub(asset, "movablePropertyCashValue"), "fiscalValue", cash_value)
+        if vehicle_value:
+            _sub(_sub(asset, "movablePropertyVehicle"), "fiscalValue", vehicle_value)
+        if listed_other:
+            _sub(_sub(asset, "movablePropertyFreeTextAmount"), "fiscalValue", listed_other)
         if gross_wealth_val is not None:
-            _sub(_sub(asset, "movablePropertySecuritiesAndAssets"), "fiscalValue", gross_wealth_val)
             _sub(_sub(asset, "totalAmountAssets"), "fiscalValue", gross_wealth_val)
         if debts_val is not None:
             _sub(_sub(asset, "totalAmountLiabilities"), "fiscalValue", debts_val)
@@ -1062,12 +1106,15 @@ class Ech0119ExportService:
                     desc = f"{sp.get('name', 'Wertschrift')} {sp.get('isin', '')} (eCH-0196)".strip()
                     _sub(sec_entry, "detailedDescription", desc)
                     _sub(sec_entry, "countryOfDepositaryBank", "CH")
-                    pos_val = _first_reported(sp.get("total_value_chf"), sp.get("value"))
+                    pos_val = _first_reported(sp.get("tax_value"), sp.get("val"), sp.get("total_value_chf"), sp.get("value"), sp.get("value_chf"))
                     if pos_val is not None:
                         _pair(_sub(sec_entry, "taxValueEndOfYear"), pos_val, pos_val)
-                    pos_inc = _first_reported(sp.get("income_chf"), sp.get("dividend"))
+                    pos_inc = _first_reported(sp.get("gross_revenue_with_tax"), sp.get("mit"), sp.get("income_chf"), sp.get("dividend"))
                     if pos_inc is not None:
                         _pair(_sub(sec_entry, "grossRevenueA"), pos_inc, pos_inc)
+                    without_tax = _first_reported(sp.get("gross_revenue_without_tax"), sp.get("ohne"))
+                    if without_tax is not None:
+                        _pair(_sub(sec_entry, "grossRevenueB"), without_tax, without_tax)
             elif bank_accounts_list:
                 sec_entry = _sub(sec_list, "securityEntry")
                 _sub(sec_entry, "originalCurrency", "CHF")
@@ -1081,8 +1128,8 @@ class Ech0119ExportService:
                 if raw_sec_income is not None:
                     _pair(_sub(sec_entry, "grossRevenueA"), sec_income, sec_income)
 
-            if gross_wealth_val is not None:
-                _pair(_sub(sec_list, "totalTaxValue"), gross_wealth_val, gross_wealth_val)
+            if securities_value:
+                _pair(_sub(sec_list, "totalTaxValue"), securities_value, securities_value)
 
             if raw_sec_income is not None:
                 _pair(_sub(sec_list, "subtotalGrossRevenueA1"), sec_income, sec_income)
