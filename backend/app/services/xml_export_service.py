@@ -906,6 +906,10 @@ class Ech0119ExportService:
         def emit_deduction(parent, name, code):
             cantonal = _find_ded(canton_ded_list, code)
             federal = _find_ded(federal_ded_list, code)
+            if code == "married_deduction" and canton_code == "ZH" and federal is not None and cantonal is None:
+                # Zürich form 300, Ziffer 24.3 has no cantonal married-couple
+                # deduction. This is an assessed non-applicable amount.
+                cantonal = 0
             if cantonal or federal:
                 if cantonal is None or federal is None:
                     raise ValueError(f"Incomplete cantonal/federal deduction: {code}")

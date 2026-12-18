@@ -219,6 +219,18 @@ def test_ech0119_married_couple_validates_against_official_xsd():
     assert is_valid, f"Married return eCH-0119 XSD validation failed: {errors}"
     assert len(errors) == 0
 
+    # Zürich has a federal-only married deduction. Its zero cantonal entry
+    # may be absent from the saved list of applicable deductions.
+    tr.canton_code = "ZH"
+    tr.municipality_name = "Zürich"
+    tr.municipality_code = "261"
+    calc.calculation_details["federal_deductions_list"].append({"code": "married_deduction", "amount": 2800})
+    xml_content = generate_ech_xml(tr, prof, calc)
+    root = ET.fromstring(xml_content)
+    assert root.findtext(".//e:socialDeductionPartner/e:cantonalTax", namespaces=ns) == "0"
+    assert root.findtext(".//e:socialDeductionPartner/e:federalTax", namespaces=ns) == "2800"
+    assert validate_ech_xml(xml_content)[0]
+
 
 def test_ech0119_cantonal_and_federal_tax_pairs():
     """Verify all differing amounts are written strictly as cantonal/federal pairs."""

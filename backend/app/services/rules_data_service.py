@@ -467,9 +467,9 @@ class RulesDataService:
             "ahvnr": bool(str(pd.get("ahv_number") or pd.get("vn") or "").strip()),
             "birth": bool(str(pd.get("date_of_birth") or pd.get("birth_date") or "").strip()),
             "addr": bool(str(pd.get("address_street") or pd.get("address") or pd.get("address_city") or "").strip()),
-            "name2": (not is_married) or bool(str(p2.get("first_name") or p2.get("name") or pd.get("partner2_first_name") or pd.get("spouse_name") or "").strip()),
-            "ahvnr2": (not is_married) or bool(str(p2.get("ahv_number") or p2.get("vn") or pd.get("partner2_ahv_number") or "").strip()),
-            "birth2": (not is_married) or bool(str(p2.get("date_of_birth") or p2.get("birth_date") or pd.get("partner2_date_of_birth") or "").strip()),
+            "name2": (not is_married) or bool(str(p2.get("first_name") or p2.get("name") or pd.get("partner2_first_name") or pd.get("spouse_first_name") or pd.get("spouse_name") or "").strip()),
+            "ahvnr2": (not is_married) or bool(str(p2.get("ahv_number") or p2.get("vn") or pd.get("partner2_ahv_number") or pd.get("spouse_ahv_number") or "").strip()),
+            "birth2": (not is_married) or bool(str(p2.get("date_of_birth") or p2.get("birth_date") or pd.get("partner2_date_of_birth") or pd.get("spouse_date_of_birth") or "").strip()),
             "kidName": children_count <= 0 or (len(children_list) >= children_count and all(bool(str(c.get("first_name") or c.get("name") or "").strip()) for c in children_list if isinstance(c, dict))),
             "kidBirth": children_count <= 0 or (len(children_list) >= children_count and all(bool(str(c.get("date_of_birth") or c.get("birth_date") or "").strip()) for c in children_list if isinstance(c, dict))),
         }
