@@ -126,6 +126,10 @@ export function TaxProfileViewer({
   const wData = (localProfile.wealth_data || localProfile.wealth || {}) as Record<string, any>;
   const dedData = (localProfile.deductions_data || localProfile.deductions || {}) as Record<string, any>;
   const liabData = (localProfile.liabilities_data || localProfile.liabilities || {}) as Record<string, any>;
+  const supportedPeople = Array.isArray(pData.supported_persons) ? pData.supported_persons : [];
+  const supportedCount = Math.max(supportedPeople.length, Math.min(50, Number(dedData.num_supported_persons || 0)));
+  const supportEntries = Array.from({length: supportedCount}, (_, index) => supportedPeople[index] || {});
+  const extraIncome = Array.isArray(incData.other_income_items) ? incData.other_income_items : Array.isArray(incData.other_income) ? incData.other_income : [];
 
   // Securities list
   const securitiesList: Array<any> = Array.isArray(wData.securities)
@@ -400,7 +404,7 @@ export function TaxProfileViewer({
           <CardHeader><CardTitle className="text-sm">{isGerman ? 'Kinder' : 'Children'}</CardTitle></CardHeader>
           <CardContent className="space-y-4 text-xs">
             {childEntries.map((child, index) => {
-              const updateChild = (key: string, value: string | number | null) =>
+              const updateChild = (key: string, value: string | number | boolean | null) =>
                 updateSectionField('personal_data', 'children',
                   childEntries.map((entry, i) => i === index ? { ...entry, [key]: value } : entry));
               return (
@@ -413,6 +417,21 @@ export function TaxProfileViewer({
                     <Input type="number" min={1900} max={taxYear} step={1}
                       value={child.birth_year !== undefined ? child.birth_year ?? '' : parseDateParts(child.date_of_birth).year}
                       onChange={e => updateChild('birth_year', e.target.value ? Number(e.target.value) : null)} />
+                  </label>
+                  <label className="grid gap-1">{isGerman ? 'Geburtsdatum' : 'Date of birth'}
+                    <Input type="date" value={child.date_of_birth || ''} onChange={e=>updateChild('date_of_birth',e.target.value || null)} />
+                  </label>
+                  <label className="grid gap-1">{isGerman ? 'Schule / Lehrfirma' : 'School / apprenticeship company'}
+                    <Input value={child.school_or_company || ''} onChange={e=>updateChild('school_or_company',e.target.value)} />
+                  </label>
+                  <label className="grid gap-1">{isGerman ? 'Ende Ausbildung' : 'Education end date'}
+                    <Input type="date" value={child.education_end || ''} onChange={e=>updateChild('education_end',e.target.value || null)} />
+                  </label>
+                  <label className="grid gap-1">{isGerman ? 'Unterhalt vom anderen Elternteil?' : 'Maintenance from the other parent?'}
+                    <select className="rounded border p-2" value={child.alimony_other_person == null ? '' : String(child.alimony_other_person)}
+                      onChange={e=>updateChild('alimony_other_person',e.target.value===''?null:e.target.value==='true')}>
+                      <option value="">{isGerman ? 'Nicht angegeben' : 'Not provided'}</option><option value="true">{isGerman?'Ja':'Yes'}</option><option value="false">{isGerman?'Nein':'No'}</option>
+                    </select>
                   </label>
                 </div>
               );
@@ -509,12 +528,31 @@ export function TaxProfileViewer({
                   min="0"
                   step="1"
                   value={dedData.num_supported_persons || ''}
-                  onChange={(e) => updateSectionField('deductions_data', 'num_supported_persons', Math.max(0, parseInt(e.target.value || '0', 10) || 0))}
+                  onChange={(e) => {
+                    const count = Math.min(50, Math.max(0, parseInt(e.target.value || '0', 10) || 0));
+                    updateSectionField('deductions_data', 'num_supported_persons', count);
+                    if (supportedPeople.length > count) updateSectionField('personal_data', 'supported_persons', supportedPeople.slice(0,count));
+                  }}
                   className="h-8 text-xs mt-1 rounded-lg"
                   placeholder="0"
                 />
               </div>
             </div>
+            {supportEntries.map((person: any, index) => (
+              <div key={index} className="grid grid-cols-2 gap-2 border rounded-lg p-2">
+                {([
+                  ['first_name', 'Vorname', 'First name'], ['last_name', 'Nachname', 'Last name'],
+                  ['birth_year', 'Geburtsjahr', 'Birth year'], ['address', 'Adresse', 'Address'],
+                  ['support_amount', 'Unterstützungsbetrag (CHF)', 'Support amount (CHF)']
+                ] as const).map(([key,de,en]) => {
+                  const numeric = key === 'birth_year' || key === 'support_amount';
+                  return <label key={key}>{isGerman ? de : en} · {index+1}
+                    <Input type={numeric ? 'number' : 'text'} value={person[key] ?? ''}
+                      onChange={e => updateSectionField('personal_data','supported_persons',supportEntries.map((item,i)=>i===index?{...item,[key]:numeric?(e.target.value===''?null:Number(e.target.value)):e.target.value}:item))} />
+                  </label>
+                })}
+              </div>
+            ))}
             <p className="text-[11px] text-slate-500 -mt-1">
               {isGerman ? 'Die Berechnung prüft die gesetzlichen Mindestbeträge getrennt für Kanton und Bund.' : 'The calculation checks statutory minimum amounts separately for canton and federal tax.'}
             </p>
@@ -534,7 +572,7 @@ export function TaxProfileViewer({
               </div>
               <div>
                 <label className="text-slate-600 font-medium">
-                  {isGerman ? 'ALV- / Krankentaggeld (CHF)' : 'Daily Allowances (CHF)'}
+                  {isGerman ? 'Kinder-/Familienzulagen und Taggelder (CHF)' : 'Child allowances and daily benefits (CHF)'}
                 </label>
                 <Input
                   type="number"
@@ -548,7 +586,7 @@ export function TaxProfileViewer({
 
             <div>
               <label className="text-slate-600 font-medium">
-                {isGerman ? 'Erhaltene Kinderalimente / Unterhalt (CHF)' : 'Alimony Received for Children (CHF)'}
+                {isGerman ? 'Erhaltener Ehegattenunterhalt (CHF)' : 'Spousal maintenance received (CHF)'}
               </label>
               <Input
                 type="number"
@@ -558,6 +596,43 @@ export function TaxProfileViewer({
                 placeholder="0.00"
               />
             </div>
+            <div className="grid grid-cols-2 gap-2">
+              {([
+                ['unemployment_income', 'Arbeitslosenentschädigung (CHF)', 'Unemployment insurance (CHF)'],
+                ['child_alimony_received', 'Erhaltener Unterhalt für minderjährige Kinder (CHF)', 'Maintenance received for minor children (CHF)'],
+                ['other_pension_2', 'Weitere Rente – steuerbarer Betrag (CHF)', 'Additional pension – taxable amount (CHF)'],
+                ['qualified_participations_income', 'Davon qualifizierte Beteiligungserträge (CHF)', 'Of which qualified participation income (CHF)'],
+                ['capital_payments', 'Kapitalleistungen aus Vorsorge (CHF)', 'Pension capital payments (CHF)'],
+                ...(isMarried ? [
+                  ['side_job_income_spouse', 'Nebenerwerb Person 2 (CHF)', 'Partner 2 secondary employment (CHF)'],
+                  ['ahv_pension_spouse', 'AHV-/IV-Rente Person 2 (CHF)', 'Partner 2 OASI/DI pension (CHF)'],
+                  ['pk_pension_spouse', 'Pensionskassenrente Person 2 (CHF)', 'Partner 2 pension (CHF)'],
+                  ['other_pension_2_spouse', 'Weitere Rente Person 2 – steuerbarer Betrag (CHF)', 'Partner 2 additional pension – taxable amount (CHF)'],
+                  ['unemployment_income_spouse', 'Arbeitslosenentschädigung Person 2 (CHF)', 'Partner 2 unemployment insurance (CHF)'],
+                  ['daily_allowances_spouse', 'Zulagen und Taggelder Person 2 (CHF)', 'Partner 2 allowances (CHF)'],
+                ] : [])
+              ] as [string,string,string][]).map(([key,de,en]) => (
+                <label key={key} className="grid gap-1 text-slate-600 font-medium">
+                  {isGerman ? de : en}
+                  <Input type="number" min={0} step={1} value={incData[key] ?? ''}
+                    onChange={e => updateSectionField('income_data',key,Math.max(0,Math.trunc(Number(e.target.value) || 0)))} />
+                </label>
+              ))}
+            </div>
+            <p className="text-[11px] text-slate-500">{isGerman
+              ? 'Beteiligungserträge sind bereits im Wertschriftenertrag enthalten. Die Teilbesteuerung und die separate Steuer auf Kapitalleistungen müssen in der kantonalen Software geprüft werden.'
+              : 'Qualified participation income is already included in securities income. Check partial taxation and the separate tax on capital payments in the cantonal software.'}</p>
+            {extraIncome.map((item: any, index: number) => (
+              <div key={index} className="grid grid-cols-2 gap-2">
+                <label>{isGerman ? 'Weitere Einkünfte – Bezeichnung' : 'Other income – description'}
+                  <Input value={item.description || ''} onChange={e => updateSectionField('income_data','other_income_items',extraIncome.map((v:any,i:number)=>i===index?{...v,description:e.target.value}:v))} />
+                </label>
+                <label>{isGerman ? 'Betrag (CHF)' : 'Amount (CHF)'}
+                  <Input type="number" min={0} value={item.amount ?? ''} onChange={e => updateSectionField('income_data','other_income_items',extraIncome.map((v:any,i:number)=>i===index?{...v,amount:Math.max(0,Math.trunc(Number(e.target.value)||0))}:v))} />
+                </label>
+              </div>
+            ))}
+            <Button type="button" variant="outline" size="sm" onClick={() => updateSectionField('income_data','other_income_items',[...extraIncome,{description:'',amount:0}])}>{isGerman ? 'Weitere Einkünfte hinzufügen' : 'Add other income'}</Button>
           </CardContent>
         </Card>
 
@@ -697,6 +772,18 @@ export function TaxProfileViewer({
                   placeholder="0.00"
                 />
               </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {([
+                ['alimony_paid','Bezahlter Ehegattenunterhalt (CHF)','Spousal maintenance paid (CHF)'],
+                ['kid_alimony_paid','Bezahlter Unterhalt für minderjährige Kinder (CHF)','Minor child maintenance paid (CHF)'],
+                ['depot_fees','Kosten der Vermögensverwaltung (CHF)','Wealth management expenses (CHF)'],
+                ['handicap_costs','Behinderungsbedingte Kosten (CHF)','Disability expenses (CHF)'],
+              ] as const).map(([key,de,en]) => (
+                <label key={key} className="grid gap-1">{isGerman ? de : en}
+                  <Input type="number" min={0} step={1} value={dedData[key] ?? ''} onChange={e=>updateSectionField('deductions_data',key,Math.max(0,Math.trunc(Number(e.target.value)||0)))} />
+                </label>
+              ))}
             </div>
           </CardContent>
         </Card>

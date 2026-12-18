@@ -837,6 +837,7 @@ export const taxEngineApi = {
     mode: string;
     source: string | null;
     attachments_checklist?: string[];
+    signature_instruction?: string;
     rows: Array<{ page: number; number: string; de: string; en: string;
       ziffer?: string; form_label?: string; plain_label?: string; source_label?: string; text?: string; text_en?: string;
       amount?: number | null; canton?: number | null; federal?: number | null }>;

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional, Union
 from uuid import UUID, uuid4
-from datetime import datetime
+from datetime import datetime, date
 from decimal import Decimal, ROUND_DOWN
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -24,6 +24,24 @@ class ChildData(BaseModel):
     birth_year: Optional[int] = Field(default=None, ge=1900, le=datetime.now().year)
     date_of_birth: Optional[str] = None  # ISO date string
     custody: Optional[str] = None  # joint | full | none
+    school_or_company: Optional[str] = None
+    education_end: Optional[str] = None
+    alimony_other_person: Optional[bool] = None
+
+    @field_validator("date_of_birth", "education_end")
+    @classmethod
+    def valid_iso_date(cls, value: Optional[str]) -> Optional[str]:
+        if value in (None, ""):
+            return value
+        return date.fromisoformat(value).isoformat()
+
+
+class SupportedPerson(BaseModel):
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    birth_year: Optional[int] = Field(default=None, ge=1900, le=datetime.now().year)
+    address: Optional[str] = None
+    support_amount: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
 
 
 class PersonalData(BaseModel):
@@ -44,6 +62,7 @@ class PersonalData(BaseModel):
     spouse_ahv_number: Optional[str] = None
     spouse_date_of_birth: Optional[str] = None
     children: List[ChildData] = Field(default_factory=list)
+    supported_persons: List[SupportedPerson] = Field(default_factory=list)
 
     @field_validator("date_of_birth", "spouse_date_of_birth")
     @classmethod
@@ -83,6 +102,10 @@ class IncomeData(BaseModel):
     interest_income: Optional[float] = None
     capital_gains: Optional[float] = None
     alimony_received: Optional[float] = None
+    child_alimony_received: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
+    unemployment_income: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
+    qualified_participations_income: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
+    capital_payments: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
     other_income: List[OtherIncomeItem] = Field(default_factory=list)
 
 
@@ -175,6 +198,9 @@ class DeductionsData(BaseModel):
     spouse_work: Optional[SpouseWorkData] = None
     pillar3a_spouse: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
     alimony_paid: Optional[float] = None
+    kid_alimony_paid: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
+    depot_fees: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
+    handicap_costs: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
     childcare_expenses: Optional[float] = None
     donations: Optional[float] = None
     debt_interest: Optional[float] = None

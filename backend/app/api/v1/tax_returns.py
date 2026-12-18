@@ -417,7 +417,8 @@ async def update_tax_profile(
 ) -> TaxProfileResponse:
     tax_return = await _get_owned_tax_return(tax_return_id, current_user, db)
     if payload.personal_data and any(
-        child.birth_year is not None and child.birth_year > tax_return.tax_year
+        (child.birth_year is not None and child.birth_year > tax_return.tax_year) or
+        (child.date_of_birth and int(child.date_of_birth[:4]) > tax_return.tax_year)
         for child in payload.personal_data.children
     ):
         raise HTTPException(status_code=422, detail="Das Geburtsjahr des Kindes darf nicht nach dem Steuerjahr liegen.")

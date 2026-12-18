@@ -245,6 +245,10 @@ class TaxProfile:
     pk_pension: Decimal = Decimal("0")
     daily_allowances: Decimal = Decimal("0")
     alimony_received: Decimal = Decimal("0")
+    child_alimony_received: Decimal = Decimal("0")
+    unemployment_income: Decimal = Decimal("0")
+    qualified_participations_income: Decimal = Decimal("0")
+    capital_payments: Decimal = Decimal("0")
     home_imputed_rent: Decimal = Decimal("0")
     asset_yield: Decimal = Decimal("0")
     other_income: Decimal = Decimal("0")           # interest, dividends, rental etc.
@@ -961,12 +965,15 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
         + _val(income.get("dividends")) + _val(income.get("dividend_income"))
         + _val(income.get("securities_yield")) + register_income
     ).to_integral_value(rounding=ROUND_DOWN)
-    raw_other_list = income.get("other_income_items")
+    raw_other_list = income.get("other_income_items") or income.get("other_income")
     other_list_sum = (
         sum((_val(item.get("amount")) for item in raw_other_list if isinstance(item, dict)), _ZERO)
         if isinstance(raw_other_list, list) else _ZERO
     )
     other_inc = asset_yield + _val(income.get("rental_income")) + _val(income.get("other_income")) + _val(income.get("self_employment_income")) + other_list_sum
+    other_inc += _val(income.get("other_pension_2"))
+    if marital_status in (MaritalStatus.MARRIED, MaritalStatus.REGISTERED_PARTNERSHIP):
+        other_inc += sum((_val(income.get(key)) for key in ("side_job_income_spouse", "ahv_pension_spouse", "pk_pension_spouse", "other_pension_2_spouse", "unemployment_income_spouse", "daily_allowances_spouse")), _ZERO)
 
     re_val = Decimal("0")
     if isinstance(real_estate, list):
@@ -1112,8 +1119,11 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
         if supplied_car_reason in valid_car_reasons
         else ("none" if commute_mode == "car" or car_reason_present else None)
     )
+    support_people = [person for person in personal.get("supported_persons") or [] if isinstance(person, dict) and any(person.get(key) for key in ("first_name", "last_name", "support_amount"))]
     support_exp = _val(deductions.get("support_expenses"))
-    num_supp = int(deductions.get("num_supported_persons") or personal.get("num_supported_persons") or (1 if support_exp > 0 else 0))
+    if support_people and all(person.get("support_amount") is not None for person in support_people):
+        support_exp = sum((_val(person["support_amount"]) for person in support_people), _ZERO)
+    num_supp = len(support_people) or int(deductions.get("num_supported_persons") or personal.get("num_supported_persons") or (1 if support_exp > 0 else 0))
 
     children = personal.get("children")
     if isinstance(children, list) and len(children) > 0:
@@ -1146,6 +1156,10 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
         pk_pension=pk_pension,
         daily_allowances=daily_allowances,
         alimony_received=alimony_received,
+        child_alimony_received=_val(income.get("child_alimony_received")),
+        unemployment_income=_val(income.get("unemployment_income")),
+        qualified_participations_income=_val(income.get("qualified_participations_income")),
+        capital_payments=_val(income.get("capital_payments")),
         home_imputed_rent=home_imputed_rent,
         asset_yield=asset_yield,
         other_income=other_inc,
@@ -1309,6 +1323,9 @@ class TaxCalculationEngine:
         # STEP 1: TAXABLE INCOME
         # ===================================================================
 
+        if profile.qualified_participations_income > profile.asset_yield:
+            raise ValueError("Qualifizierte Beteiligungserträge dürfen den gesamten Wertschriftenertrag nicht übersteigen.")
+
         gross_income = (
             profile.gross_employment_income
             + (profile.spouse_employment_income if is_married else _ZERO)
@@ -1317,6 +1334,8 @@ class TaxCalculationEngine:
             + profile.pk_pension
             + profile.daily_allowances
             + profile.alimony_received
+            + profile.child_alimony_received
+            + profile.unemployment_income
             + profile.home_imputed_rent
             + profile.other_income
         )
@@ -1581,14 +1600,21 @@ class TaxCalculationEngine:
             and year_exact
             and rules_data_service.is_canton_available(rules.canton_code, rules.tax_year)
         )
-        tariff_status = "official_verified" if canton_exact else "estimate_only"
+        special_tax_review = profile.qualified_participations_income > _ZERO or profile.capital_payments > _ZERO
+        tariff_status = "official_verified" if canton_exact and not special_tax_review else "estimate_only"
         estimate_warning = (
             None
             if canton_exact
             else f"Unverifizierte Schätzung für Kanton {rules.canton_code} ({rules.tax_year}) – amtlicher Tarif / Gemeindesteuerfuss noch nicht verifiziert."
         )
 
+        if special_tax_review:
+            estimate_warning = "Teilbesteuerung qualifizierter Beteiligungen und/oder separate Kapitalleistungssteuer in der kantonalen Software prüfen."
         deduction_notices = []
+        if profile.qualified_participations_income > _ZERO:
+            deduction_notices.append({"code": "qualified_participations_review"})
+        if profile.capital_payments > _ZERO:
+            deduction_notices.append({"code": "capital_payments_review"})
         if profile.pillar3a_contribution > _ZERO and not (
             profile.is_self_employed or profile.gross_employment_income > _ZERO
             or profile.side_job_income > _ZERO or profile.daily_allowances > _ZERO
@@ -1634,7 +1660,7 @@ class TaxCalculationEngine:
             breakdown=breakdown,
             canton_has_exact_multipliers=canton_exact,
             tariff_status=tariff_status,
-            is_estimate_only=not canton_exact,
+            is_estimate_only=not canton_exact or special_tax_review,
             estimate_warning=estimate_warning,
         )
         if _compute_savings:
@@ -2257,24 +2283,23 @@ class TaxCalculationEngine:
         dmap["party_donations"] = party_amt
 
         # 9. Alimony paid + Other deductible expenses (depot fees, home maintenance, handicap)
-        alimony_total = _chf(profile.alimony_paid + child_alimony)
-        other_amt = _chf(
-            alimony_total
-            + profile.depot_fees
-            + profile.home_maintenance
-            + profile.handicap_costs
-            + profile.other_deductions
+        other_amounts = (
+            ("alimony_partner_paid", "Unterhaltsbeiträge Ehegatten/Partn.", "13.1", profile.alimony_paid),
+            ("alimony_children_paid", "Unterhaltsbeiträge für minderjährige Kinder", "13.2", child_alimony),
+            ("wealth_management", "Verwaltung des beweglichen Privatvermögens", "16.3", profile.depot_fees),
+            ("disability_costs", "Behinderungsbedingte Kosten", "16.4", profile.handicap_costs),
+            ("other_deductions", "Übrige Abzüge", "16.5", profile.home_maintenance + profile.other_deductions),
         )
-        items.append({
-            "code": "other_deductions",
-            "label": "Übrige Abzüge (inkl. Unterhalt/Liegenschaft/Depot)",
-            "amount": other_amt,
-            "level": lvl,
-            "form_field": "15.1",
-            "rule_type": "cap",
-            "source_ref": "DBG Art. 33 ff." if lvl == "federal" else f"StG {rules.canton_code} § 30/31",
-            "explanation": "Unterhaltsbeiträge, Vermögensverwaltung, Liegenschaftsunterhalt, weitere Abzüge",
-        })
+        other_amt = _ZERO
+        for code, label, form_field, value in other_amounts:
+            amount = _chf(value)
+            other_amt += amount
+            items.append({
+                "code": code, "label": label, "amount": amount, "level": lvl,
+                "form_field": form_field, "rule_type": "cap",
+                "source_ref": "DBG Art. 33 ff." if lvl == "federal" else f"StG {rules.canton_code} § 30/31",
+                "explanation": label,
+            })
         dmap["other"] = other_amt
 
         # Compute statutory Reineinkommen BEFORE income-dependent deductions (§§ 26-31 StG / Art. 26-33 DBG)

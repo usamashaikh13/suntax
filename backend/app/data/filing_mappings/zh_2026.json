@@ -731,6 +731,20 @@
       ]
     },
     {
+      "mapping_key": "income.side_employment",
+      "number": "103",
+      "ziffer": "1.2",
+      "page": 2,
+      "de": "Nebenerwerb",
+      "en": "Partner 2 secondary employment",
+      "form_label": "Nebenerwerb",
+      "plain_label": "Lohn aus einem Nebenjob",
+      "source": "income",
+      "keys": [
+        "side_job_income_spouse"
+      ]
+    },
+    {
       "mapping_key": "income.ahv_iv_pension",
       "number": "130",
       "ziffer": "3.1",
@@ -743,6 +757,20 @@
       "keys": [
         "ahv_pension",
         "pension_income"
+      ]
+    },
+    {
+      "mapping_key": "income.ahv_iv_pension",
+      "number": "131",
+      "ziffer": "3.1",
+      "page": 2,
+      "de": "AHV- / IV-Renten (100%)",
+      "en": "Partner 2 AHV/IV pension",
+      "form_label": "AHV- / IV-Renten (100%)",
+      "plain_label": "AHV- oder IV-Rente",
+      "source": "income",
+      "keys": [
+        "ahv_pension_spouse"
       ]
     },
     {
@@ -760,6 +788,76 @@
       ]
     },
     {
+      "mapping_key": "income.other_pensions",
+      "number": "135",
+      "ziffer": "3.2",
+      "page": 2,
+      "de": "Renten / Pensionen",
+      "en": "Other pension 2",
+      "form_label": "Renten / Pensionen",
+      "plain_label": "Rente der Pensionskasse oder andere Renten",
+      "source": "income",
+      "keys": [
+        "other_pension_2"
+      ]
+    },
+    {
+      "mapping_key": "income.other_pensions",
+      "number": "136",
+      "ziffer": "3.2",
+      "page": 2,
+      "de": "Renten / Pensionen",
+      "en": "Partner 2 pension",
+      "form_label": "Renten / Pensionen",
+      "plain_label": "Rente der Pensionskasse oder andere Renten",
+      "source": "income",
+      "keys": [
+        "pk_pension_spouse"
+      ]
+    },
+    {
+      "mapping_key": "income.other_pensions",
+      "number": "137",
+      "ziffer": "3.2",
+      "page": 2,
+      "de": "Renten / Pensionen",
+      "en": "Partner 2 additional pension",
+      "form_label": "Renten / Pensionen",
+      "plain_label": "Rente der Pensionskasse oder andere Renten",
+      "source": "income",
+      "keys": [
+        "other_pension_2_spouse"
+      ]
+    },
+    {
+      "mapping_key": "income.unemployment",
+      "number": "140",
+      "ziffer": "3.3",
+      "page": 2,
+      "de": "Erwerbsausfallentschädigungen aus Arbeitslosenversicherung",
+      "en": "Unemployment insurance",
+      "form_label": "Erwerbsausfallentschädigungen aus Arbeitslosenversicherung",
+      "plain_label": "Geld von der Arbeitslosenkasse",
+      "source": "income",
+      "keys": [
+        "unemployment_income"
+      ]
+    },
+    {
+      "mapping_key": "income.unemployment",
+      "number": "141",
+      "ziffer": "3.3",
+      "page": 2,
+      "de": "Erwerbsausfallentschädigungen aus Arbeitslosenversicherung",
+      "en": "Partner 2 unemployment insurance",
+      "form_label": "Erwerbsausfallentschädigungen aus Arbeitslosenversicherung",
+      "plain_label": "Geld von der Arbeitslosenkasse",
+      "source": "income",
+      "keys": [
+        "unemployment_income_spouse"
+      ]
+    },
+    {
       "mapping_key": "income.allowances_daily",
       "number": "142",
       "ziffer": "3.4",
@@ -771,6 +869,20 @@
       "source": "income",
       "keys": [
         "daily_allowances"
+      ]
+    },
+    {
+      "mapping_key": "income.allowances_daily",
+      "number": "143",
+      "ziffer": "3.4",
+      "page": 2,
+      "de": "Kinder- und Familienzulagen, Mutterschaftsentschädigungen, Taggelder",
+      "en": "Partner 2 allowances",
+      "form_label": "Kinder- und Familienzulagen, Mutterschaftsentschädigungen, Taggelder",
+      "plain_label": "Kinderzulagen oder Taggelder (wenn nicht im Lohnausweis)",
+      "source": "income",
+      "keys": [
+        "daily_allowances_spouse"
       ]
     },
     {
@@ -788,6 +900,20 @@
       "plain_label": "Zinsen und Dividenden (aus dem Wertschriftenverzeichnis)"
     },
     {
+      "mapping_key": "income.qualified_participations",
+      "number": "151",
+      "ziffer": "4.2",
+      "page": 2,
+      "de": "Davon aus qualifizierten Beteiligungen",
+      "en": "Qualified participation income (included in securities yield)",
+      "form_label": "Davon aus qualifizierten Beteiligungen",
+      "plain_label": "Davon aus grossen Firmenbeteiligungen (ab 10 %)",
+      "source": "income",
+      "keys": [
+        "qualified_participations_income"
+      ]
+    },
+    {
       "mapping_key": "income.alimony_partner",
       "number": "160",
       "ziffer": "5.1",
@@ -802,6 +928,20 @@
       ]
     },
     {
+      "mapping_key": "income.alimony_children",
+      "number": "161",
+      "ziffer": "5.2",
+      "page": 2,
+      "de": "Unterhaltsbeiträge für minderjährige Kinder (bis zum Monat der Volljährigkeit)",
+      "en": "Child maintenance received",
+      "form_label": "Unterhaltsbeiträge für minderjährige Kinder (bis zum Monat der Volljährigkeit)",
+      "plain_label": "Unterhalt für deine Kinder, den du bekommst",
+      "source": "income",
+      "keys": [
+        "child_alimony_received"
+      ]
+    },
+    {
       "mapping_key": "income.other",
       "number": "163",
       "ziffer": "5.4",
@@ -810,7 +950,7 @@
       "en": "Other income",
       "form_label": "Weitere Einkünfte, nähere Bezeichnung",
       "plain_label": "Andere Einnahmen",
-      "source": "income",
+      "source": "other_income",
       "keys": [
         "other_income"
       ]
@@ -844,7 +984,8 @@
         "meal_deduction_shift",
         "meal_deduction_canteen",
         "meal_deduction_full",
-        "work_expenses_flat"
+        "work_expenses_flat",
+        "side_job_expenses"
       ],
       "mapping_key": "deduction.professional_expenses",
       "ziffer": "11.1",
@@ -897,9 +1038,9 @@
       "en": "Spousal maintenance",
       "form_label": "Unterhaltsbeiträge an den geschiedenen oder getrennt lebenden Ehegatten / Partn.",
       "plain_label": "Unterhalt, den du dem Ex-Partner zahlst",
-      "source": "profile_deduction",
+      "source": "deduction",
       "keys": [
-        "alimony_paid"
+        "alimony_partner_paid"
       ]
     },
     {
@@ -911,9 +1052,9 @@
       "en": "Child maintenance",
       "form_label": "Unterhaltsbeiträge für minderjährige Kinder (bis zum Monat der Volljährigkeit)",
       "plain_label": "Unterhalt, den du für Kinder zahlst",
-      "source": "profile_deduction",
+      "source": "deduction",
       "keys": [
-        "kid_alimony_paid"
+        "alimony_children_paid"
       ]
     },
     {
@@ -931,6 +1072,23 @@
       "plain_label": "Einzahlung Säule 3a"
     },
     {
+      "mapping_key": "deduction.pillar3a",
+      "number": "262",
+      "ziffer": "14.1",
+      "page": 3,
+      "de": "Beiträge an anerkannte Formen der geb. Selbstvorsorge (3. Säule a)",
+      "en": "Actual Pillar 3a contribution P1",
+      "form_label": "Beiträge an anerkannte Formen der geb. Selbstvorsorge (3. Säule a)",
+      "plain_label": "Einzahlung Säule 3a",
+      "source": "profile_deduction",
+      "keys": [
+        "pillar3a_total",
+        "pillar3a_contributions",
+        "pillar3a_p1",
+        "pillar3a"
+      ]
+    },
+    {
       "page": 3,
       "number": "261",
       "de": "Säule 3a Person 2",
@@ -943,6 +1101,20 @@
       "ziffer": "14.2",
       "form_label": "Beiträge an anerkannte Formen der geb. Selbstvorsorge (3. Säule a)",
       "plain_label": "Einzahlung Säule 3a"
+    },
+    {
+      "mapping_key": "deduction.pillar3a",
+      "number": "263",
+      "ziffer": "14.2",
+      "page": 3,
+      "de": "Beiträge an anerkannte Formen der geb. Selbstvorsorge (3. Säule a)",
+      "en": "Actual Pillar 3a contribution P2",
+      "form_label": "Beiträge an anerkannte Formen der geb. Selbstvorsorge (3. Säule a)",
+      "plain_label": "Einzahlung Säule 3a",
+      "source": "profile_deduction",
+      "keys": [
+        "pillar3a_spouse"
+      ]
     },
     {
       "page": 3,
@@ -995,9 +1167,9 @@
       "en": "Wealth management costs",
       "form_label": "Kosten für die Verwaltung des beweglichen Privatvermögens",
       "plain_label": "Bank- und Depotgebühren",
-      "source": "profile_deduction",
+      "source": "deduction",
       "keys": [
-        "depot_fees"
+        "wealth_management"
       ]
     },
     {
@@ -1009,9 +1181,9 @@
       "en": "Disability costs",
       "form_label": "Behinderungsbedingte Kosten",
       "plain_label": "Kosten wegen einer Behinderung",
-      "source": "profile_deduction",
+      "source": "deduction",
       "keys": [
-        "handicap_costs"
+        "disability_costs"
       ]
     },
     {
@@ -1128,7 +1300,7 @@
       ]
     },
     {
-      "mapping_key": "deduction.child_home",
+      "mapping_key": "deduction.children",
       "number": "370",
       "ziffer": "24.1",
       "page": 3,
@@ -1137,6 +1309,20 @@
       "form_label": "Abzug für Kinder in Ihrem Haushalt",
       "plain_label": "Kinderabzug",
       "source": "child_deduction",
+      "keys": [
+        "child_deduction"
+      ]
+    },
+    {
+      "mapping_key": "deduction.children",
+      "number": "372",
+      "ziffer": "24.1",
+      "page": 3,
+      "de": "Abzug für Kinder in Ihrem Haushalt / ausserhalb Ihres Haushaltes",
+      "en": "Child deduction, outside household",
+      "form_label": "Abzug für Kinder in Ihrem Haushalt / ausserhalb Ihres Haushaltes",
+      "plain_label": "Abzug für deine Kinder",
+      "source": "child_deduction_external",
       "keys": [
         "child_deduction"
       ]
@@ -1293,6 +1479,20 @@
       "source": "calculation",
       "keys": [
         "taxable_wealth"
+      ]
+    },
+    {
+      "mapping_key": "special.capital_payments",
+      "number": "510",
+      "ziffer": "40",
+      "page": 4,
+      "de": "Kapitalleistungen",
+      "en": "Pension capital payments (separate taxation)",
+      "form_label": "Kapitalleistungen",
+      "plain_label": "Kapitalauszahlung (z.B. aus Pensionskasse oder 3a)",
+      "source": "income",
+      "keys": [
+        "capital_payments"
       ]
     },
     {

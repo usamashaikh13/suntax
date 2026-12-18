@@ -887,6 +887,7 @@ export function FinalReview({
                   </ul>
                 </section>
               ))}
+              {filingGuide.signature_instruction && <p className="text-slate-600">{isGerman ? filingGuide.signature_instruction : 'Complete place, date and signature in the canton’s own filing software.'}</p>}
               {filingGuide.source && (
                 <a className="inline-flex items-center gap-1 text-emerald-800 underline" href={filingGuide.source}
                   target="_blank" rel="noreferrer">

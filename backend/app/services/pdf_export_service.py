@@ -107,7 +107,7 @@ def get_filing_guide(tax_return, profile, calculation):
     personal = _mapping(getattr(profile, "personal_data", None))
     pension = deductions.get("has_pillar2", personal.get("has_pillar2"))
     if pension is not None and source:
-        rows.append({"page": 1, "number": "pension_fund_member", "ziffer": "Seite 1",
+        rows.append({"mapping_key": "personal.pension_fund_member", "page": 1, "number": "pension_fund_member", "ziffer": "Seite 1",
                      "de": "Ordentliche Beiträge an die Pensionskasse (2. Säule)",
                      "en": "Regular occupational pension contributions (Pillar 2)",
                      "form_label": "Ordentliche Beiträge an die Pensionskasse (2. Säule)",
@@ -119,30 +119,57 @@ def get_filing_guide(tax_return, profile, calculation):
                 continue
             name = child.get("name") or " ".join(str(child.get(k) or "") for k in ("first_name", "last_name")).strip()
             birth = child.get("date_of_birth") or child.get("birth_year")
-            value = " · ".join(str(v) for v in (name, birth) if v)
+            value = " · ".join(str(v) for v in (name, birth, child.get("school_or_company"), child.get("education_end")) if v)
+            if child.get("alimony_other_person") is not None:
+                value += " · Unterhalt anderer Elternteil: " + ("Ja" if child["alimony_other_person"] else "Nein")
             if value:
-                rows.append({"page": 1, "number": f"child_{index + 1}", "ziffer": "Seite 1",
+                rows.append({"mapping_key": "personal.children_in_household", "page": 1, "number": f"child_{index + 1}", "ziffer": "Seite 1",
                              "de": "Kinder im Haushalt", "en": "Children in household",
                              "form_label": "Kinder im Haushalt", "plain_label": "Name und Geburtsdatum/-jahr",
                              "source_label": "Steuerprofil", "text": value, "text_en": value})
+    spouse_pension = _mapping(deductions.get("spouse_work")).get("has_pillar2")
+    is_married = str(personal.get("civil_status") or personal.get("marital_status") or "").lower() in ("married", "verheiratet", "registered_partnership")
+    if source and is_married and spouse_pension is not None:
+        rows.append({"mapping_key": "personal.pension_fund_member", "page": 1, "number": "pension_fund_member_p2",
+                     "ziffer": "Seite 1", "de": "Pensionskasse Person 2", "en": "Partner 2 pension fund",
+                     "form_label": "Ordentliche Beiträge an die Pensionskasse (2. Säule) · Person 2",
+                     "plain_label": "Beiträge im Steuerjahr", "source_label": "Steuerprofil",
+                     "text": "Ja" if spouse_pension else "Nein", "text_en": "Yes" if spouse_pension else "No"})
+    for index, person in enumerate(personal.get("supported_persons") or []):
+        if not source or not isinstance(person, dict):
+            continue
+        name = " ".join(str(person.get(k) or "") for k in ("first_name", "last_name")).strip()
+        details_text = " · ".join(str(v) for v in (name, person.get("birth_year"), person.get("address"), whole_franc(person.get("support_amount"))) if v)
+        if details_text:
+            rows.append({"mapping_key": "personal.supported_persons", "page": 1, "number": f"supported_{index+1}",
+                         "ziffer": "Seite 1", "de": "Unterstützte Personen", "en": "Supported persons",
+                         "form_label": "Unterstützte Personen", "plain_label": "Name, Geburtsjahr, Adresse, Unterstützungsbetrag",
+                         "source_label": "Steuerprofil", "text": details_text, "text_en": details_text})
     mapping = get_form_mapping(tax_return.canton_code, tax_return.tax_year)
     for field in document.get("guide_fields", []) if source else []:
         canonical = mapping.get(field.get("mapping_key"), {})
         field = {**field, "form_label": canonical.get("form_label", field["form_label"]),
                  "plain_label": canonical.get("plain_label", field["plain_label"])}
         keys = field["keys"]
+        if field["number"] in ("101","103","131","136","137","141","143","240","261","263") and not is_married:
+            continue
         if field["source"] == "income":
             if field["number"] == "101" and _mapping(getattr(profile, "deductions_data", None)).get("spouse_works") == "no":
                 continue
             value = get_reported_primary_salary(income) if field["number"] == "100" else _pick(income, *keys)
+            values = {"amount": whole_franc(value)}
+        elif field["source"] == "other_income":
+            other = income.get("other_income_items") or income.get("other_income")
+            value = sum((_number(item.get("amount")) or Decimal(0)) for item in other if isinstance(item, dict)) if isinstance(other, list) else other
             values = {"amount": whole_franc(value)}
         elif field["source"] == "stage":
             values = {level: whole_franc(_pick(data, *keys)) for level, data in stages.items()}
         elif field["source"] in ("asset", "wealth", "profile_deduction"):
             data = {"asset": assets, "wealth": wealth, "profile_deduction": deductions}[field["source"]]
             values = {"amount": whole_franc(_pick(data, *keys))}
-        elif field["source"] == "child_deduction":
-            if deductions.get("child_residence") == "other":
+        elif field["source"] in ("child_deduction", "child_deduction_external"):
+            external = deductions.get("child_residence", personal.get("child_residence")) == "other"
+            if external != (field["source"] == "child_deduction_external"):
                 continue
             values = {level: whole_franc(_pick(data, *keys)) for level, data in deduction_levels.items()}
         elif field["source"] == "calculation":
@@ -158,12 +185,15 @@ def get_filing_guide(tax_return, profile, calculation):
         values = {key: value for key, value in values.items() if value is not None and value != 0}
         if values:
             rows.append({key: field[key] for key in ("page", "number", "de", "en")} | {
+                "mapping_key": field.get("mapping_key"),
                 "ziffer": field.get("ziffer", field["number"]),
-                "form_label": field.get("form_label", field["de"]) + (" · Person 1" if field["number"] in ("100", "220", "260") else " · Person 2" if field["number"] in ("101", "240", "261") else ""),
+                "form_label": field.get("form_label", field["de"]) + (" · Person 1" if field["number"] in ("100", "102", "130", "134", "135", "140", "142", "220", "260", "262") else " · Person 2" if field["number"] in ("101", "103", "131", "136", "137", "141", "143", "240", "261", "263") else ""),
                 "plain_label": field.get("plain_label", field["de"]),
                 "source_label": "Steuerprofil" if field["source"] == "income" else "Steuerberechnung",
             } | values)
-    return {"mode": config.get("mode", document.get("mode", _FILING_CONFIG["default_mode"])), "source": source, "rows": rows, "attachments_checklist": document.get("attachments_checklist", [])}
+    return {"mode": config.get("mode", document.get("mode", _FILING_CONFIG["default_mode"])),
+            "source": source, "rows": rows, "attachments_checklist": document.get("attachments_checklist", []),
+            "signature_instruction": "Ort, Datum und Unterschrift: in der kantonalen Steuersoftware abschliessen." if source else None}
 
 
 _ASSET_LABELS = {
@@ -233,6 +263,8 @@ def _render_filing_guide(tax_return, profile, calculation, lang, documents, guid
             lines.append(p(f"{row['plain_label']} · Quelle: {row['source_label']}" if de else "Source: saved return", note))
             lines.append(Spacer(1, 9))
             story.append(KeepTogether(lines))
+    if guide.get("signature_instruction"):
+        story.append(p(t(guide["signature_instruction"], "Complete place, date and signature in the cantonal tax software."), note))
     story.append(p(t("Beleg-Checkliste", "Document checklist"), heading))
     receipt_check = rules_data_service.evaluate_receipts(tax_return, profile, documents or [], _mapping(getattr(calculation, "calculation_details", None)))
     for key in ("required_missing", "attached_ok"):

@@ -18,7 +18,7 @@ import urllib.response
 import xml.dom.minidom
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
+from decimal import Decimal, ROUND_HALF_UP, ROUND_DOWN, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -197,7 +197,7 @@ def _clean_ahv(ahv: Any) -> str:
     return digits if len(digits) == 13 else ""
 
 
-def round_to_whole_franc(v: Any, default: Optional[int] = 0, strict: bool = False) -> int:
+def round_to_whole_franc(v: Any, default: Optional[int] = 0, strict: bool = False, rounding=ROUND_HALF_UP) -> int:
     """
     Swiss tax declaration standard (Art. 214 DBG / eCH-0119 moneyType1):
     Declared tax amounts in the official eCH-0119 manifest are restricted to xs:integer (whole CHF).
@@ -256,12 +256,12 @@ def round_to_whole_franc(v: Any, default: Optional[int] = 0, strict: bool = Fals
         return default
 
     # Quantize to whole franc with ROUND_HALF_UP (half rounded away from zero)
-    return int(d.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    return int(d.quantize(Decimal("1"), rounding=rounding))
 
 
 def _num(v: Any) -> int:
-    """Format numeric values as whole Swiss francs (rounded half-up)."""
-    return round_to_whole_franc(v)
+    """Transfer declared amounts as CHF ohne Rappen (truncate cents)."""
+    return round_to_whole_franc(v, rounding=ROUND_DOWN)
 
 
 def _num2(v: Any) -> str:
@@ -576,6 +576,11 @@ class Ech0119ExportService:
         # ── 2. CONTENT ────────────────────────────────────────────────────────
         content = _sub(root, "content")
         main_form = _sub(content, "mainForm")
+        form_mapping = get_form_mapping(canton_code, tax_year)
+
+        def form_element(key, parent, name, variant=0):
+            return mapped_xml_element(form_mapping, key, parent, name, variant)
+
 
         # Page 1: Personal Data Partner 1
         p1 = _sub(main_form, "personDataPartner1")
@@ -743,7 +748,8 @@ class Ech0119ExportService:
             birth_date = str(child.get("date_of_birth") or "").strip()
             if not (given_name or family_name or year or birth_date):
                 continue
-            identity = _sub(_sub(main_form, "childData"), "personIdentification")
+            child_element = _sub(main_form, form_element("personal.children_in_household", "mainForm", "childData"))
+            identity = _sub(child_element, "personIdentification")
             if family_name:
                 _sub_ns(identity, NS_0044, "officialName", family_name)
             if given_name:
@@ -753,9 +759,36 @@ class Ech0119ExportService:
             elif year.isdigit() and 1900 <= int(year) <= tax_year:
                 _sub_ns(_sub_ns(identity, NS_0044, "dateOfBirth"), NS_0044, "year", year)
 
+            residence = child.get("residence") or ded.get("child_residence", pd.get("child_residence"))
+            if residence is not None:
+                _sub(child_element, "homeOrExternal", "true" if residence == "other" else "false")
+            if child.get("school_or_company"):
+                _sub(child_element, "schoolOrCompany", child["school_or_company"])
+            if child.get("education_end"):
+                _sub(child_element, "correctTo", child["education_end"])
+            if child.get("alimony_other_person") is not None:
+                _sub(child_element, "alimonyOtherPerson", "true" if child["alimony_other_person"] else "false")
+
+        for person in pd.get("supported_persons") or []:
+            if not isinstance(person, dict) or not any(person.get(key) for key in ("first_name", "last_name", "support_amount")):
+                continue
+            support = _sub(main_form, form_element("personal.supported_persons", "mainForm", "disabledPersonSupport"))
+            if person.get("first_name") and person.get("last_name"):
+                identity = _sub(support, "personIdentification")
+                _sub_ns(identity, NS_0044, "officialName", person["last_name"])
+                _sub_ns(identity, NS_0044, "firstName", person["first_name"])
+                if person.get("birth_year"):
+                    _sub_ns(_sub_ns(identity, NS_0044, "dateOfBirth"), NS_0044, "year", person["birth_year"])
+            if person.get("address"):
+                address = _sub(support, "addressInformation")
+                postal = _sub_ns(address, NS_0046, "postalAddress")
+                info = _sub_ns(postal, NS_0010, "addressInformation")
+                _sub_ns(info, NS_0010, "addressLine1", person["address"])
+            if person.get("support_amount") is not None:
+                _sub(support, "supportAmount", _num(person["support_amount"]))
+
         # ── REVENUE (Page 2) ──────────────────────────────────────────────────
         revenue = _sub(main_form, "revenue")
-        form_mapping = get_form_mapping(canton_code, tax_year)
         emp_rev = _sub(revenue, mapped_xml_element(
             form_mapping, "income.main_employment", "mainForm/revenue", "employedMainRevenue"
         ))
@@ -773,9 +806,23 @@ class Ech0119ExportService:
                 salary_p2 = _num(reported_spouse_salary)
                 _sub(emp_rev, "partner2Amount", salary_p2)
 
-        for tag, value in (("employedSidelineRevenue", inc.get("side_job_income")), ("insuranceAHVIV100Amount", inc.get("ahv_pension") or inc.get("pension_income")), ("childAllowances", inc.get("daily_allowances"))):
-            if value is not None and _num(value):
-                _sub(_sub(revenue, tag), "partner1Amount", _num(value))
+        def partner_income(tag, primary, secondary=None):
+            if _num(primary) or (is_married and _num(secondary)):
+                element = _sub(revenue, tag)
+                if primary is not None:
+                    _sub(element, "partner1Amount", _num(primary))
+                if is_married and secondary is not None:
+                    _sub(element, "partner2Amount", _num(secondary))
+
+        partner_income(form_element("income.side_employment", "mainForm/revenue", "employedSidelineRevenue"), inc.get("side_job_income"), inc.get("side_job_income_spouse"))
+        partner_income(form_element("income.ahv_iv_pension", "mainForm/revenue", "insuranceAHVIV100Amount"), inc.get("ahv_pension") or inc.get("pension_income"), inc.get("ahv_pension_spouse"))
+        for variant, (tag, key) in enumerate((("pension1Partner1", "pk_pension"), ("pension2FPartner1", "other_pension_2"),
+                         ("pension1Partner2", "pk_pension_spouse"), ("pension2FPartner2", "other_pension_2_spouse"))):
+            if _num(inc.get(key)) and (is_married or not tag.endswith("Partner2")):
+                pension = _sub(revenue, form_element("income.other_pensions", "mainForm/revenue", tag, variant))
+                _sub(pension, "amountFinal", _num(inc[key]))
+        partner_income(form_element("income.unemployment", "mainForm/revenue", "unemploymentInsurance"), inc.get("unemployment_income"), inc.get("unemployment_income_spouse"))
+        partner_income(form_element("income.allowances_daily", "mainForm/revenue", "childAllowances"), inc.get("daily_allowances"), inc.get("daily_allowances_spouse"))
 
         raw_sec_income = next(
             (value for value in (
@@ -794,15 +841,27 @@ class Ech0119ExportService:
         if raw_sec_income is not None:
             _pair(_sub(revenue, mapped_xml_element(form_mapping, "income.securities", "mainForm/revenue", "securitiesRevenue")), sec_income, sec_income)
 
+        if _num(inc.get("qualified_participations_income")):
+            if _num(inc["qualified_participations_income"]) > sec_income:
+                raise ValueError("Qualifizierte Beteiligungserträge dürfen den gesamten Wertschriftenertrag nicht übersteigen.")
+            _sub(revenue, form_element("income.qualified_participations", "mainForm/revenue", "securitiesRevenueQualified"), _num(inc["qualified_participations_income"]))
         if _num(inc.get("alimony_received")):
-            _sub(revenue, "restRevenueAlimony", _num(inc.get("alimony_received")))
-        if _num(inc.get("other_income")):
-            _sub(revenue, "restRevenueFreeTextAmount", _num(inc.get("other_income")))
+            _sub(revenue, form_element("income.alimony_partner", "mainForm/revenue", "restRevenueAlimony"), _num(inc.get("alimony_received")))
+        if _num(inc.get("child_alimony_received")):
+            _sub(revenue, form_element("income.alimony_children", "mainForm/revenue", "restRevenueAlimonyChild"), _num(inc["child_alimony_received"]))
+        other_items = inc.get("other_income_items") or inc.get("other_income")
+        other_value = sum(_num(item.get("amount")) for item in other_items if isinstance(item, dict)) if isinstance(other_items, list) else _num(other_items)
+        if other_value:
+            if isinstance(other_items, list):
+                descriptions = ", ".join(str(item.get("description") or "") for item in other_items if isinstance(item, dict) and item.get("description"))
+                if descriptions:
+                    _sub(revenue, form_element("income.other", "mainForm/revenue", "restRevenueFreeText"), descriptions)
+            _sub(revenue, form_element("income.other", "mainForm/revenue", "restRevenueFreeTextAmount", 1), other_value)
         other_inc = _num(inc.get("alimony_received") or 0) + _num(inc.get("self_employment_income") or 0) + _num(inc.get("pension_income") or 0)
         reported_total = _first_reported(results.get("gross_income"), details.get("gross_income"))
-        tot_rev_c = _num(reported_total) if reported_total is not None else salary_p1 + salary_p2 + sec_income + other_inc
+        tot_rev_c = Decimal(str(reported_total)) if reported_total is not None else salary_p1 + salary_p2 + sec_income + other_inc
         tot_rev_f = tot_rev_c
-        tot_rev = _sub(revenue, "totalAmountRevenue")
+        tot_rev = _sub(revenue, form_element("income.total", "mainForm/revenue", "totalAmountRevenue"))
         _pair(tot_rev, tot_rev_c, tot_rev_f)
 
         # ── DEDUCTIONS (Page 3) ───────────────────────────────────────────────
@@ -818,12 +877,12 @@ class Ech0119ExportService:
         if not isinstance(canton_ded_list, list) or not isinstance(federal_ded_list, list):
             raise ValueError("Calculation snapshot is missing cantonal or federal deduction lists. Please recalculate before export.")
 
-        def _find_ded(d_list: list, *codes: str) -> Optional[int]:
+        def _find_ded(d_list: list, *codes: str) -> Optional[Decimal]:
             for item in d_list:
                 if isinstance(item, dict):
                     c = str(item.get("code") or "")
                     if c in codes:
-                        return _num(item.get("amount", 0))
+                        return Decimal(str(item.get("amount") or 0))
             return None
 
         # Validate both sides before emitting anything. An absent entry is distinct
@@ -885,11 +944,11 @@ class Ech0119ExportService:
                 )
             other_job_costs_f = 0
 
-        job_expenses_c = commute_cost_c + meal_cost_c + other_job_costs_c
-        job_expenses_f = commute_cost_f + meal_cost_f + other_job_costs_f
+        job_expenses_c = commute_cost_c + meal_cost_c + other_job_costs_c + (_find_ded(canton_ded_list, "side_job_expenses") or 0)
+        job_expenses_f = commute_cost_f + meal_cost_f + other_job_costs_f + (_find_ded(federal_ded_list, "side_job_expenses") or 0)
 
         if job_expenses_c > 0 or job_expenses_f > 0:
-            job_exp_p1 = _sub(deduction, "jobExpensesPartner1")
+            job_exp_p1 = _sub(deduction, form_element("deduction.professional_expenses", "mainForm/deduction", "jobExpensesPartner1"))
             _pair(job_exp_p1, job_expenses_c, job_expenses_f)
 
         if is_married:
@@ -901,7 +960,7 @@ class Ech0119ExportService:
             spouse_job_c = sum(_find_ded(canton_ded_list, code) or 0 for code in spouse_job_codes)
             spouse_job_f = sum(_find_ded(federal_ded_list, code) or 0 for code in spouse_job_codes)
             if spouse_job_c or spouse_job_f:
-                _pair(_sub(deduction, "jobExpensesPartner2"), spouse_job_c, spouse_job_f)
+                _pair(_sub(deduction, form_element("deduction.professional_expenses", "mainForm/deduction", "jobExpensesPartner2", 1)), spouse_job_c, spouse_job_f)
 
         def emit_deduction(parent, name, code):
             cantonal = _find_ded(canton_ded_list, code)
@@ -915,7 +974,9 @@ class Ech0119ExportService:
                     raise ValueError(f"Incomplete cantonal/federal deduction: {code}")
                 _pair(_sub(parent, name), cantonal, federal)
 
-        emit_deduction(deduction, "amountLiabilitiesInterest", "debt_interest")
+        emit_deduction(deduction, form_element("deduction.debt_interest", "mainForm/deduction", "amountLiabilitiesInterest"), "debt_interest")
+        emit_deduction(deduction, form_element("deduction.alimony_partner_paid", "mainForm/deduction", "paymentAlimony"), "alimony_partner_paid")
+        emit_deduction(deduction, form_element("deduction.alimony_children_paid", "mainForm/deduction", "paymentAlimonyChild"), "alimony_children_paid")
 
         # Pillar 3a partner 1
         p3a_p1_c = _find_ded(canton_ded_list, "pillar3a")
@@ -931,7 +992,7 @@ class Ech0119ExportService:
             p3a_p1_f = 0
 
         if p3a_p1_c > 0 or p3a_p1_f > 0:
-            p3a_el = _sub(deduction, "provision3aPartner1Deduction")
+            p3a_el = _sub(deduction, form_element("deduction.pillar3a", "mainForm/deduction", "provision3aPartner1Deduction"))
             _pair(p3a_el, p3a_p1_c, p3a_p1_f)
 
         if is_married:
@@ -940,7 +1001,7 @@ class Ech0119ExportService:
             if (spouse_p3a_c is None) != (spouse_p3a_f is None):
                 raise ValueError("Calculation snapshot is missing a Pillar 3a deduction for partner 2. Please recalculate before export.")
             if spouse_p3a_c or spouse_p3a_f:
-                _pair(_sub(deduction, "provision3aPartner2Deduction"), spouse_p3a_c, spouse_p3a_f)
+                _pair(_sub(deduction, form_element("deduction.pillar3a", "mainForm/deduction", "provision3aPartner2Deduction", 1)), spouse_p3a_c, spouse_p3a_f)
 
         # Insurance premiums & bank interest
         ins_c = _find_ded(canton_ded_list, "health_insurance", "insurance")
@@ -976,6 +1037,8 @@ class Ech0119ExportService:
         for name, code in (
             ("furtherDeductionProvision", "pension_buyin"),
             ("furtherDeductionJobOrientedFurtherEducationCost", "education"),
+            ("furtherDeductionFinancialManagement", "wealth_management"),
+            ("furtherDeductionHandicap", "disability_costs"),
             ("furtherDeductionFreeTextAmount", "party_donations"),
             ("furtherDeductionNonparentalSuperVision", "childcare_costs"),
             ("employmentBothPartner", "two_earner"),
@@ -983,16 +1046,19 @@ class Ech0119ExportService:
             emit_deduction(deduction, name, code)
 
         # Totals
-        tot_ded_c = _num(details.get("canton_deductions_total")) if details.get("canton_deductions_total") is not None else (job_expenses_c + p3a_p1_c + ins_c + donations_c)
-        tot_ded_f = _num(details.get("federal_deductions_total")) if details.get("federal_deductions_total") is not None else (job_expenses_f + p3a_p1_f + ins_f + donations_f)
+        tot_ded_c = Decimal(str(details.get("canton_deductions_total"))) if details.get("canton_deductions_total") is not None else (job_expenses_c + p3a_p1_c + ins_c + donations_c)
+        tot_ded_f = Decimal(str(details.get("federal_deductions_total"))) if details.get("federal_deductions_total") is not None else (job_expenses_f + p3a_p1_f + ins_f + donations_f)
         additional_and_social = ("medical_expenses", "donations", "child_deduction", "support_deduction", "married_deduction")
         regular_c = tot_ded_c - sum(_find_ded(canton_ded_list, code) or 0 for code in additional_and_social)
         regular_f = tot_ded_f - sum(_find_ded(federal_ded_list, code) or 0 for code in additional_and_social)
-        tot_ded = _sub(deduction, "totalAmountDeduction")
+        tot_ded = _sub(deduction, form_element("deduction.total", "mainForm/deduction", "totalAmountDeduction"))
         _pair(tot_ded, regular_c, regular_f)
 
-        if p3a_p1_c > 0:
-            _sub(deduction, "provision3aPartner1Effective", p3a_p1_c)
+        actual_3a = _first_reported(ded.get("pillar3a_total"), ded.get("pillar3a_contributions"), ded.get("pillar3a_p1"), ded.get("pillar3a"))
+        if actual_3a is not None:
+            _sub(deduction, "provision3aPartner1Effective", _num(actual_3a))
+        if is_married and ded.get("pillar3a_spouse") is not None:
+            _sub(deduction, "provision3aPartner2Effective", _num(ded["pillar3a_spouse"]))
 
         # ── REVENUE CALCULATION (Page 3) ──────────────────────────────────────
         rev_calc = _sub(main_form, "revenueCalculation")
@@ -1013,19 +1079,19 @@ class Ech0119ExportService:
         )
         net_c = tot_rev_c - regular_c
         net_f = tot_rev_f - regular_f
-        _pair(_sub(rev_calc, "netIncome"), net_c, net_f)
-        emit_deduction(rev_calc, "deductionDiseaseAndAccident", "medical_expenses")
-        emit_deduction(rev_calc, "deductionCharity", "donations")
+        _pair(_sub(rev_calc, form_element("income.net", "mainForm/revenueCalculation", "netIncome")), net_c, net_f)
+        emit_deduction(rev_calc, form_element("deduction.medical_costs", "mainForm/revenueCalculation", "deductionDiseaseAndAccident"), "medical_expenses")
+        emit_deduction(rev_calc, form_element("deduction.donations", "mainForm/revenueCalculation", "deductionCharity"), "donations")
         adjusted_c = net_c - (_find_ded(canton_ded_list, "medical_expenses") or 0) - donations_c
         adjusted_f = net_f - (_find_ded(federal_ded_list, "medical_expenses") or 0) - donations_f
-        _pair(_sub(rev_calc, "adjustedNetIncome"), adjusted_c, adjusted_f)
+        _pair(_sub(rev_calc, form_element("income.net_pure", "mainForm/revenueCalculation", "adjustedNetIncome")), adjusted_c, adjusted_f)
         # Explicitly separate supported social deductions. Household allocation
         # requires child-specific custody information; do not guess it.
-        if ded.get("child_residence", pd.get("child_residence", "me")) != "other":
-            emit_deduction(rev_calc, "socialDeductionHomeChild", "child_deduction")
-        emit_deduction(rev_calc, "socialDeductionSupportedPerson", "support_deduction")
+        child_is_external = ded.get("child_residence", pd.get("child_residence", "me")) == "other"
+        emit_deduction(rev_calc, "socialDeductionExternalChild" if child_is_external else "socialDeductionHomeChild", "child_deduction")
+        emit_deduction(rev_calc, form_element("deduction.supported_persons", "mainForm/revenueCalculation", "socialDeductionSupportedPerson"), "support_deduction")
         emit_deduction(rev_calc, "socialDeductionPartner", "married_deduction")
-        _pair(_sub(rev_calc, "totalAmountFiscalRevenue"),
+        _pair(_sub(rev_calc, form_element("income.taxable", "mainForm/revenueCalculation", "totalAmountFiscalRevenue")),
               max(0, _num(calc_taxable_c) if calc_taxable_c is not None else tot_rev_c - tot_ded_c),
               max(0, _num(calc_taxable_f) if calc_taxable_f is not None else tot_rev_f - tot_ded_f))
 
@@ -1070,27 +1136,37 @@ class Ech0119ExportService:
         if gross_wealth_val is not None and not (bank_accounts_list or securities_positions_list or cash_value or vehicle_value or adapted.other_assets or adapted.real_estate_tax_value):
             securities_value = gross_wealth_val
         if securities_value:
-            _sub(_sub(asset, "movablePropertySecuritiesAndAssets"), "fiscalValue", securities_value)
+            _sub(_sub(asset, form_element("assets.securities_cash_accounts", "mainForm/asset", "movablePropertySecuritiesAndAssets")), "fiscalValue", securities_value)
         if cash_value:
-            _sub(_sub(asset, "movablePropertyCashValue"), "fiscalValue", cash_value)
+            _sub(_sub(asset, form_element("assets.cash_gold", "mainForm/asset", "movablePropertyCashValue")), "fiscalValue", cash_value)
+        life_value = _num(wealth.get("life_insurance_value"))
+        if life_value:
+            _sub(_sub(asset, form_element("assets.life_insurance", "mainForm/asset", "movablePropertyLifeInsurances")), "lifeInsuranceFiscalValue", life_value)
         if vehicle_value:
-            _sub(_sub(asset, "movablePropertyVehicle"), "fiscalValue", vehicle_value)
+            _sub(_sub(asset, form_element("assets.vehicles", "mainForm/asset", "movablePropertyVehicle")), "fiscalValue", vehicle_value)
         if listed_other:
-            _sub(_sub(asset, "movablePropertyFreeTextAmount"), "fiscalValue", listed_other)
+            _sub(_sub(asset, form_element("assets.other", "mainForm/asset", "movablePropertyFreeTextAmount")), "fiscalValue", listed_other)
         if gross_wealth_val is not None:
-            _sub(_sub(asset, "totalAmountAssets"), "fiscalValue", gross_wealth_val)
+            _sub(_sub(asset, form_element("assets.total", "mainForm/asset", "totalAmountAssets")), "fiscalValue", gross_wealth_val)
         if debts_val is not None:
-            _sub(_sub(asset, "totalAmountLiabilities"), "fiscalValue", debts_val)
+            _sub(_sub(asset, form_element("assets.debts", "mainForm/asset", "totalAmountLiabilities")), "fiscalValue", debts_val)
         if saved_taxable_wealth is not None or gross_wealth_val is not None:
             taxable_wealth = _num(saved_taxable_wealth) if saved_taxable_wealth is not None else gross_wealth_val - (debts_val or 0)
-            _sub(_sub(asset, "totalAmountFiscalAssets"), "fiscalValue", max(0, taxable_wealth))
+            _sub(_sub(asset, form_element("assets.taxable", "mainForm/asset", "totalAmountFiscalAssets")), "fiscalValue", max(0, taxable_wealth))
+
+        if life_value:
+            _sub(asset, form_element("assets.life_insurance", "mainForm/asset", "moveablePropertyLifeInsurancesTotal", 1), life_value)
 
         amount_received = _num(wealth.get("inheritance_gift_received"))
-        if canton_code == "ZH" and amount_received > 0:
+        capital = _num(inc.get("capital_payments"))
+        if amount_received or capital:
             benefit = _sub(main_form, "benefit")
-            received = _sub(benefit, "restBenefitPaymentReceived")
-            _sub(received, "amount", amount_received)
-            _sub(benefit, "benefitNote", "Ziffer 50 – Erbschaften und Schenkungen im Steuerjahr (Gesamtbetrag)")
+            if amount_received:
+                received = _sub(benefit, "restBenefitPaymentReceived")
+                _sub(received, form_element("special.gifts_inheritance_received", "mainForm/benefit/restBenefitPaymentReceived", "amount"), amount_received)
+                _sub(benefit, "benefitNote", "Ziffer 50 – Erbschaften und Schenkungen im Steuerjahr (Gesamtbetrag)")
+            if capital:
+                _sub(benefit, form_element("special.capital_payments", "mainForm/benefit", "paymentAmountTotal"), capital)
 
         # ── ANNEX: LIST OF SECURITIES & WITHHOLDING TAX REFUND (eCH-0196) ─────
         if bank_accounts_list or securities_positions_list or sec_income > 0:

@@ -257,6 +257,8 @@ export function TaxCalculationDisplay({
             const scope = level === 'canton' ? (isGerman ? 'Kanton' : 'Canton') : (isGerman ? 'Bund' : 'Federal')
             const amount = `CHF ${limit?.toLocaleString('de-CH') ?? '–'}`
             const messages: Record<string, string> = {
+              qualified_participations_review: isGerman ? 'Qualifizierte Beteiligungserträge: Die Teilbesteuerung muss in der kantonalen Steuersoftware geprüft werden. Die Schätzung enthält den vollen Ertrag.' : 'Qualified participation income: confirm partial taxation in the cantonal software. This estimate includes the full income.',
+              capital_payments_review: isGerman ? 'Kapitalleistungen werden separat besteuert; diese Steuer ist in der Schätzung nicht enthalten.' : 'Capital payments are taxed separately; this tax is excluded from the estimate.',
               pillar3a_no_income: isGerman ? 'Säule 3a wurde ohne erfasstes Erwerbseinkommen nicht abgezogen. Prüfe deine Angaben.' : 'Pillar 3a was excluded because no earned income was recorded. Check your information.',
               pillar3a: isGerman ? `Säule 3a: Der Abzug ist auf ${amount} begrenzt.` : `Pillar 3a: The deduction is capped at ${amount}.`,
               donations: isGerman ? `Spenden unter ${amount} ergeben keinen Abzug.` : `Donations below ${amount} do not qualify for a deduction.`,

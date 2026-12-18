@@ -23,7 +23,7 @@ import logging
 import re
 import zipfile
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import Decimal, ROUND_DOWN
 from typing import Any, Dict, List, Optional, Tuple
 import xml.etree.ElementTree as ET
 
@@ -199,7 +199,7 @@ class LocalPreflightValidationService:
         revenue = root.find(".//ech0119:mainForm/ech0119:revenue", namespaces)
         sal_el = revenue.find("ech0119:employedMainRevenue/ech0119:partner1Amount", namespaces) if revenue is not None else None
         xml_sal = int(sal_el.text.strip()) if sal_el is not None and sal_el.text else None
-        expected_sal = round_to_whole_franc(reported_salary) if reported_salary is not None else None
+        expected_sal = round_to_whole_franc(reported_salary, rounding=ROUND_DOWN) if reported_salary is not None else None
         if xml_sal != expected_sal:
             gate4_errors.append(f"Salary XML ({xml_sal}) does not match reported primary salary ({expected_sal})")
 
@@ -210,7 +210,7 @@ class LocalPreflightValidationService:
             except ValueError:
                 details = {}
         if isinstance(details, dict) and details.get("gross_income") is not None:
-            expected_total = round_to_whole_franc(details["gross_income"])
+            expected_total = round_to_whole_franc(details["gross_income"], rounding=ROUND_DOWN)
             for level in ("cantonalTax", "federalTax"):
                 total_el = revenue.find(f"ech0119:totalAmountRevenue/ech0119:{level}", namespaces) if revenue is not None else None
                 xml_total = int(total_el.text.strip()) if total_el is not None and total_el.text else None
@@ -220,7 +220,7 @@ class LocalPreflightValidationService:
         # In XML, revenueCalculation totalAmountFiscalRevenue
         net_el = root.find(".//ech0119:totalAmountFiscalRevenue/ech0119:cantonalTax", namespaces)
         xml_taxable = int(net_el.text.strip()) if net_el is not None and net_el.text else 0
-        expected_taxable = round_to_whole_franc(calc_taxable)
+        expected_taxable = round_to_whole_franc(calc_taxable, rounding=ROUND_DOWN)
         if xml_taxable != expected_taxable:
             gate4_errors.append(f"Taxable income XML ({xml_taxable}) != expected rounded ({expected_taxable})")
 
