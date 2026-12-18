@@ -654,8 +654,9 @@ class Ech0119ExportService:
         if pow_val:
             _sub(p1, "placeOfWork", pow_val)
 
-        if "pk" in pd:
-            _sub(p1, "paymentPension", "true" if pd.get("pk") else "false")
+        pension_member = _first_reported(ded.get("has_pillar2"), pd.get("has_pillar2"), pd.get("pk"))
+        if pension_member is not None:
+            _sub(p1, "paymentPension", "true" if pension_member else "false")
 
         # Tax municipality
         tax_muni = _sub(p1, "taxMunicipality")
@@ -717,8 +718,10 @@ class Ech0119ExportService:
                 _sub(p2, "employer", _val(pd2.get("employer")))
             if pd2.get("place_of_work"):
                 _sub(p2, "placeOfWork", _val(pd2.get("place_of_work")))
-            if "pk" in pd2:
-                _sub(p2, "paymentPension", "true" if pd2.get("pk") else "false")
+            spouse_work = ded.get("spouse_work") or {}
+            spouse_pension_member = _first_reported(spouse_work.get("has_pillar2"), pd2.get("has_pillar2"), pd2.get("pk"))
+            if spouse_pension_member is not None:
+                _sub(p2, "paymentPension", "true" if spouse_pension_member else "false")
 
             tax_muni2 = _sub(p2, "taxMunicipality")
             _sub_ns(tax_muni2, NS_0007, "municipalityId", municipality_code)

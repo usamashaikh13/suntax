@@ -1295,10 +1295,19 @@ export function TaxQuestions({
           </CardDescription>
         </CardHeader>
         <CardContent className="pt-4">
-          <label className="mb-3 flex items-center gap-2 text-xs">
-            <input type="checkbox" checked={hasPillar2} onChange={e => setHasPillar2(e.target.checked)} />
-            {isGerman ? 'Ich habe Beiträge an die 2. Säule geleistet.' : 'I contributed to Pillar 2.'}
-          </label>
+          <fieldset className="mb-3 space-y-2 text-xs">
+            <legend className="font-medium">{isGerman ? 'Hast du Beiträge an eine Pensionskasse (2. Säule) geleistet?' : 'Did you contribute to an occupational pension fund (Pillar 2)?'}</legend>
+            <div className="flex gap-5">
+              <label className="flex items-center gap-2">
+                <input type="radio" name="pension-fund" checked={hasPillar2} onChange={() => setHasPillar2(true)} />
+                {isGerman ? 'Ja' : 'Yes'}
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="pension-fund" checked={!hasPillar2} onChange={() => setHasPillar2(false)} />
+                {isGerman ? 'Nein' : 'No'}
+              </label>
+            </div>
+          </fieldset>
           <Input
             type="number"
             min={0}

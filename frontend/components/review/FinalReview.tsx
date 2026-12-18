@@ -185,7 +185,7 @@ export function FinalReview({
     return () => { active = false; };
   }, [taxReturn.id, isPaid]);
 
-  const copyFilingValue = async (value: number) => {
+  const copyFilingValue = async (value: number | string) => {
     try {
       await navigator.clipboard.writeText(String(value));
       toast({ title: isGerman ? 'Betrag kopiert' : 'Amount copied' });
@@ -872,7 +872,7 @@ export function FinalReview({
                         </label>
                         <span className="flex flex-wrap gap-2">
                           {([
-                            ['', row.amount],
+                            ['', row.text ? (isGerman ? row.text : row.text_en || row.text) : row.amount],
                             [isGerman ? 'Kanton' : 'Canton', row.canton],
                             [isGerman ? 'Bund' : 'Federal', row.federal],
                           ] as const).map(([label, value]) => value != null && (

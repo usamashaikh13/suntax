@@ -3,7 +3,7 @@
   "tax_year": 2025,
   "form": "Kanton Zürich, Steuererklärung Formular 300",
   "status": "Form 300 (2025) references checked against published PDF; ZHprivateTax verification pending; unsupported fields remain draft.",
-  "source": "https://stadt.winterthur.ch/themen/leben-in-winterthur/arbeit-steuern/steuern/datei/300-ste-zh-2024-ha-def.pdf",
+  "source": "https://www.zh.ch/content/dam/zhweb/bilder-dokumente/themen/steuern-finanzen/steuern/natuerlichepersonen/2025/est-formulare/300%20STE%20ZH%202025%20HA%20DEF.pdf",
   "amount_format": "whole francs, no thousands separator in PDF, rounded down",
   "fields": [
     {
@@ -13,8 +13,9 @@
       "form_page": 1,
       "order": 1,
       "ech0119": {
-        "path": null,
-        "note": "Personendaten/Kinder: in personDataPartner1/2, childData, disabledPersonSupport abbilden (siehe XSD)"
+        "path": "mainForm/childData",
+        "note": "Personendaten/Kinder: in personDataPartner1/2, childData, disabledPersonSupport abbilden (siehe XSD)",
+        "type": "childDataType"
       },
       "form_label": "Kinder im Haushalt (Vorname, Name, Geburtsdatum, Schule/Lehrfirma, Ende Ausbildung, Unterhalt vom anderen Elternteil ja/nein)",
       "plain_label": "Kinder im Haushalt (Vorname, Name, Geburtsdatum, Schule/Lehrfirma, Ende Ausbildung, Unterhalt vom anderen Elternteil ja/nein)"
@@ -26,8 +27,9 @@
       "form_page": 1,
       "order": 2,
       "ech0119": {
-        "path": null,
-        "note": "Personendaten/Kinder: in personDataPartner1/2, childData, disabledPersonSupport abbilden (siehe XSD)"
+        "path": "mainForm/disabledPersonSupport",
+        "note": "Personendaten/Kinder: in personDataPartner1/2, childData, disabledPersonSupport abbilden (siehe XSD)",
+        "type": "disabledPersonSupportType"
       },
       "form_label": "Unterstützte Personen (Name, Geburtsjahr, Adresse, Unterstützungsbetrag)",
       "plain_label": "Unterstützte Personen (Name, Geburtsjahr, Adresse, Unterstützungsbetrag)"
@@ -40,8 +42,9 @@
       "order": 3,
       "note": "Steuert den Versicherungsabzug (Ziffer 15): mit PK/3a 2'900, ohne 4'350 (Kanton)",
       "ech0119": {
-        "path": null,
-        "note": "Personendaten/Kinder: in personDataPartner1/2, childData, disabledPersonSupport abbilden (siehe XSD)"
+        "path": "mainForm/personDataPartner1/paymentPension | mainForm/personDataPartner2/paymentPension",
+        "note": "Personendaten/Kinder: in personDataPartner1/2, childData, disabledPersonSupport abbilden (siehe XSD)",
+        "type": "boolean"
       },
       "form_label": "Ordentliche Beiträge an die Pensionskasse (2. Säule): ja/nein",
       "plain_label": "Ordentliche Beiträge an die Pensionskasse (2. Säule): ja/nein"
@@ -630,8 +633,8 @@
       "form_page": 4,
       "order": 45,
       "ech0119": {
-        "path": null,
-        "type": null,
+        "path": "mainForm/benefit/restBenefitPaymentReceived/amount",
+        "type": "moneyType1",
         "note": "Kein eindeutiges Element gefunden (restBenefitType, restSource=1 Schenkung?) – im XSD klären"
       },
       "form_label": "Schenkungen, Erbvorbezug, Erbschaften … erhalten",
@@ -646,7 +649,7 @@
       "note": "Hinweis in Ausfüllhilfe: unterschreiben bzw. in ZHprivateTax freigeben",
       "ech0119": {
         "path": null,
-        "note": "Personendaten/Kinder: in personDataPartner1/2, childData, disabledPersonSupport abbilden (siehe XSD)"
+        "note": "Signature is completed in cantonal filing software; no corresponding eCH-0119 XML field."
       },
       "form_label": "Ort, Datum, Unterschrift Person 1 und Person 2",
       "plain_label": "Ort, Datum, Unterschrift Person 1 und Person 2"
@@ -679,5 +682,632 @@
     ],
     "source": "https://www.ech.ch/sites/default/files/dosvers/hauptdokument/STAN_d_DEF_2021-03-08_eCH-0119_V4.0.0_E-Tax%20Filing_1.pdf"
   },
-  "pdf_line_format": "Ziffer {ziffer} · «{form_label}» → {betrag}  |  darunter klein: {plain_label} · Quelle: {quelle}"
+  "pdf_line_format": "Ziffer {ziffer} · «{form_label}» → {betrag}  |  darunter klein: {plain_label} · Quelle: {quelle}",
+  "mode": "ausfuellhilfe",
+  "guide_fields": [
+    {
+      "page": 2,
+      "number": "100",
+      "de": "Nettolohn Person 1",
+      "en": "Net salary, person 1",
+      "source": "income",
+      "keys": [
+        "net_salary",
+        "net_employment_income"
+      ],
+      "mapping_key": "income.main_employment",
+      "ziffer": "1.1",
+      "form_label": "Haupterwerb",
+      "plain_label": "Dein Lohn (Nettolohn, Lohnausweis Ziffer 11)"
+    },
+    {
+      "page": 2,
+      "number": "101",
+      "de": "Nettolohn Person 2",
+      "en": "Net salary, person 2",
+      "source": "income",
+      "keys": [
+        "employment_income_spouse",
+        "spouse_employment_income",
+        "salary_p2"
+      ],
+      "mapping_key": "income.main_employment",
+      "ziffer": "1.1",
+      "form_label": "Haupterwerb",
+      "plain_label": "Dein Lohn (Nettolohn, Lohnausweis Ziffer 11)"
+    },
+    {
+      "mapping_key": "income.side_employment",
+      "number": "102",
+      "ziffer": "1.2",
+      "page": 2,
+      "de": "Nebenerwerb",
+      "en": "Secondary employment",
+      "form_label": "Nebenerwerb",
+      "plain_label": "Lohn aus einem Nebenjob",
+      "source": "income",
+      "keys": [
+        "side_job_income"
+      ]
+    },
+    {
+      "mapping_key": "income.ahv_iv_pension",
+      "number": "130",
+      "ziffer": "3.1",
+      "page": 2,
+      "de": "AHV- / IV-Renten (100%)",
+      "en": "AHV/IV pension",
+      "form_label": "AHV- / IV-Renten (100%)",
+      "plain_label": "AHV- oder IV-Rente",
+      "source": "income",
+      "keys": [
+        "ahv_pension",
+        "pension_income"
+      ]
+    },
+    {
+      "mapping_key": "income.other_pensions",
+      "number": "134",
+      "ziffer": "3.2",
+      "page": 2,
+      "de": "Renten / Pensionen",
+      "en": "Other pensions",
+      "form_label": "Renten / Pensionen",
+      "plain_label": "Rente der Pensionskasse oder andere Renten",
+      "source": "income",
+      "keys": [
+        "pk_pension"
+      ]
+    },
+    {
+      "mapping_key": "income.allowances_daily",
+      "number": "142",
+      "ziffer": "3.4",
+      "page": 2,
+      "de": "Kinder- und Familienzulagen, Mutterschaftsentschädigungen, Taggelder",
+      "en": "Daily allowances",
+      "form_label": "Kinder- und Familienzulagen, Mutterschaftsentschädigungen, Taggelder",
+      "plain_label": "Kinderzulagen oder Taggelder (wenn nicht im Lohnausweis)",
+      "source": "income",
+      "keys": [
+        "daily_allowances"
+      ]
+    },
+    {
+      "page": 2,
+      "number": "150",
+      "de": "Ertrag aus Wertschriften und Guthaben",
+      "en": "Income from securities and balances",
+      "source": "calculation",
+      "keys": [
+        "asset_yield"
+      ],
+      "mapping_key": "income.securities",
+      "ziffer": "4.1",
+      "form_label": "Ertrag aus Wertschriften, Guthaben und Lotterien",
+      "plain_label": "Zinsen und Dividenden (aus dem Wertschriftenverzeichnis)"
+    },
+    {
+      "mapping_key": "income.alimony_partner",
+      "number": "160",
+      "ziffer": "5.1",
+      "page": 2,
+      "de": "Unterhaltsbeiträge vom geschiedenen / getrennten Ehegatten / Partn.",
+      "en": "Spousal maintenance",
+      "form_label": "Unterhaltsbeiträge vom geschiedenen / getrennten Ehegatten / Partn.",
+      "plain_label": "Unterhalt, den du vom Ex-Partner bekommst",
+      "source": "income",
+      "keys": [
+        "alimony_received"
+      ]
+    },
+    {
+      "mapping_key": "income.other",
+      "number": "163",
+      "ziffer": "5.4",
+      "page": 2,
+      "de": "Weitere Einkünfte, nähere Bezeichnung",
+      "en": "Other income",
+      "form_label": "Weitere Einkünfte, nähere Bezeichnung",
+      "plain_label": "Andere Einnahmen",
+      "source": "income",
+      "keys": [
+        "other_income"
+      ]
+    },
+    {
+      "mapping_key": "income.total",
+      "ziffer": "7",
+      "number": "199",
+      "page": 2,
+      "de": "Total der Einkünfte",
+      "en": "Total income",
+      "form_label": "Total der Einkünfte",
+      "plain_label": "Alle Einnahmen zusammen",
+      "source": "calculation",
+      "keys": [
+        "gross_income"
+      ]
+    },
+    {
+      "page": 3,
+      "number": "220",
+      "de": "Berufsauslagen Person 1",
+      "en": "Work expenses, person 1",
+      "source": "deduction_sum",
+      "keys": [
+        "commute_total",
+        "commute_bike",
+        "commute_foot",
+        "commute_car_oev_fallback",
+        "commute_car",
+        "meal_deduction_shift",
+        "meal_deduction_canteen",
+        "meal_deduction_full",
+        "work_expenses_flat"
+      ],
+      "mapping_key": "deduction.professional_expenses",
+      "ziffer": "11.1",
+      "form_label": "Berufsauslagen bei unselbständiger Erwerbstätigkeit",
+      "plain_label": "Kosten für die Arbeit (Total aus Formular Berufsauslagen)"
+    },
+    {
+      "page": 3,
+      "number": "240",
+      "de": "Berufsauslagen Person 2",
+      "en": "Work expenses, person 2",
+      "source": "deduction_sum",
+      "keys": [
+        "commute_total_spouse",
+        "commute_bike_spouse",
+        "commute_foot_spouse",
+        "commute_car_oev_fallback_spouse",
+        "commute_car_spouse",
+        "meal_deduction_shift_spouse",
+        "meal_deduction_canteen_spouse",
+        "meal_deduction_full_spouse",
+        "work_expenses_flat_spouse"
+      ],
+      "mapping_key": "deduction.professional_expenses",
+      "ziffer": "11.2",
+      "form_label": "Berufsauslagen bei unselbständiger Erwerbstätigkeit",
+      "plain_label": "Kosten für die Arbeit (Total aus Formular Berufsauslagen)"
+    },
+    {
+      "page": 3,
+      "number": "250",
+      "de": "Schuldzinsen",
+      "en": "Debt interest",
+      "source": "deduction",
+      "keys": [
+        "debt_interest",
+        "interest_expenses"
+      ],
+      "mapping_key": "deduction.debt_interest",
+      "ziffer": "12",
+      "form_label": "Schuldzinsen (soweit nicht schon unter Ziff. 2 abgezogen)",
+      "plain_label": "Zinsen für Kredite"
+    },
+    {
+      "mapping_key": "deduction.alimony_partner_paid",
+      "number": "254",
+      "ziffer": "13.1",
+      "page": 3,
+      "de": "Unterhaltsbeiträge an den geschiedenen oder getrennt lebenden Ehegatten / Partn.",
+      "en": "Spousal maintenance",
+      "form_label": "Unterhaltsbeiträge an den geschiedenen oder getrennt lebenden Ehegatten / Partn.",
+      "plain_label": "Unterhalt, den du dem Ex-Partner zahlst",
+      "source": "profile_deduction",
+      "keys": [
+        "alimony_paid"
+      ]
+    },
+    {
+      "mapping_key": "deduction.alimony_children_paid",
+      "number": "255",
+      "ziffer": "13.2",
+      "page": 3,
+      "de": "Unterhaltsbeiträge für minderjährige Kinder (bis zum Monat der Volljährigkeit)",
+      "en": "Child maintenance",
+      "form_label": "Unterhaltsbeiträge für minderjährige Kinder (bis zum Monat der Volljährigkeit)",
+      "plain_label": "Unterhalt, den du für Kinder zahlst",
+      "source": "profile_deduction",
+      "keys": [
+        "kid_alimony_paid"
+      ]
+    },
+    {
+      "page": 3,
+      "number": "260",
+      "de": "Säule 3a Person 1",
+      "en": "Pillar 3a, person 1",
+      "source": "deduction",
+      "keys": [
+        "pillar3a"
+      ],
+      "mapping_key": "deduction.pillar3a",
+      "ziffer": "14.1",
+      "form_label": "Beiträge an anerkannte Formen der geb. Selbstvorsorge (3. Säule a)",
+      "plain_label": "Einzahlung Säule 3a"
+    },
+    {
+      "page": 3,
+      "number": "261",
+      "de": "Säule 3a Person 2",
+      "en": "Pillar 3a, person 2",
+      "source": "deduction",
+      "keys": [
+        "pillar3a_spouse"
+      ],
+      "mapping_key": "deduction.pillar3a",
+      "ziffer": "14.2",
+      "form_label": "Beiträge an anerkannte Formen der geb. Selbstvorsorge (3. Säule a)",
+      "plain_label": "Einzahlung Säule 3a"
+    },
+    {
+      "page": 3,
+      "number": "270",
+      "de": "Versicherungsprämien und Sparzinsen",
+      "en": "Insurance premiums and savings interest",
+      "source": "deduction",
+      "keys": [
+        "health_insurance"
+      ],
+      "mapping_key": "deduction.insurance_premiums",
+      "ziffer": "15",
+      "form_label": "Versicherungsprämien, Zinsen von Sparkapitalien",
+      "plain_label": "Krankenkasse und Versicherungen"
+    },
+    {
+      "mapping_key": "deduction.ahv_bvg_buyin",
+      "ziffer": "16.1",
+      "number": "280",
+      "page": 3,
+      "de": "Beiträge an die AHV, IV und 2. Säule, sofern nicht unter Ziff. 1 und 2 abgezogen",
+      "en": "Pension fund contributions",
+      "form_label": "Beiträge an die AHV, IV und 2. Säule, sofern nicht unter Ziff. 1 und 2 abgezogen",
+      "plain_label": "Einkauf in die Pensionskasse",
+      "source": "deduction",
+      "keys": [
+        "pension_buyin"
+      ]
+    },
+    {
+      "mapping_key": "deduction.further_education",
+      "ziffer": "16.2",
+      "number": "292",
+      "page": 3,
+      "de": "Berufsorientierte Aus- und Weiterbildungskosten",
+      "en": "Education expenses",
+      "form_label": "Berufsorientierte Aus- und Weiterbildungskosten",
+      "plain_label": "Kurse und Weiterbildung für den Beruf",
+      "source": "deduction",
+      "keys": [
+        "education"
+      ]
+    },
+    {
+      "mapping_key": "deduction.wealth_management",
+      "number": "283",
+      "ziffer": "16.3",
+      "page": 3,
+      "de": "Kosten für die Verwaltung des beweglichen Privatvermögens",
+      "en": "Wealth management costs",
+      "form_label": "Kosten für die Verwaltung des beweglichen Privatvermögens",
+      "plain_label": "Bank- und Depotgebühren",
+      "source": "profile_deduction",
+      "keys": [
+        "depot_fees"
+      ]
+    },
+    {
+      "mapping_key": "deduction.disability_costs",
+      "number": "3160",
+      "ziffer": "16.4",
+      "page": 3,
+      "de": "Behinderungsbedingte Kosten",
+      "en": "Disability costs",
+      "form_label": "Behinderungsbedingte Kosten",
+      "plain_label": "Kosten wegen einer Behinderung",
+      "source": "profile_deduction",
+      "keys": [
+        "handicap_costs"
+      ]
+    },
+    {
+      "mapping_key": "deduction.party",
+      "number": "284",
+      "ziffer": "16.5",
+      "page": 3,
+      "de": "Weitere Abzüge (z.B. Beiträge an politische Parteien)",
+      "en": "Other deductions (political donations)",
+      "form_label": "Weitere Abzüge (z.B. Beiträge an politische Parteien)",
+      "plain_label": "Parteibeiträge",
+      "source": "deduction",
+      "keys": [
+        "party_donations"
+      ]
+    },
+    {
+      "page": 3,
+      "number": "376",
+      "de": "Drittbetreuungskosten",
+      "en": "Third-party childcare expenses",
+      "source": "deduction",
+      "keys": [
+        "childcare_costs",
+        "childcare"
+      ],
+      "mapping_key": "deduction.childcare",
+      "ziffer": "16.6",
+      "form_label": "Abzug für fremdbetreute Kinder (Jahrg. 2012–2026)",
+      "plain_label": "Kita, Hort, Tagesmutter"
+    },
+    {
+      "page": 3,
+      "number": "290",
+      "de": "Zweiverdienerabzug",
+      "en": "Two-earner deduction",
+      "source": "deduction",
+      "keys": [
+        "two_earner"
+      ],
+      "mapping_key": "deduction.two_earner",
+      "ziffer": "17",
+      "form_label": "Sonderabzug bei Erwerbstätigkeit beider Ehegatten/Partn.",
+      "plain_label": "Abzug, wenn beide arbeiten"
+    },
+    {
+      "mapping_key": "deduction.total",
+      "number": "299",
+      "ziffer": "18",
+      "page": 3,
+      "de": "Total der Abzüge",
+      "en": "Total deductions",
+      "form_label": "Total der Abzüge",
+      "plain_label": "Alle Abzüge zusammen",
+      "source": "stage",
+      "keys": [
+        "regular"
+      ]
+    },
+    {
+      "mapping_key": "income.net",
+      "number": "310",
+      "ziffer": "21",
+      "page": 3,
+      "de": "Nettoeinkommen",
+      "en": "Net income",
+      "form_label": "Nettoeinkommen",
+      "plain_label": "Einnahmen minus Abzüge",
+      "source": "stage",
+      "keys": [
+        "net"
+      ]
+    },
+    {
+      "mapping_key": "deduction.medical_costs",
+      "ziffer": "22.1",
+      "number": "320",
+      "page": 3,
+      "de": "Krankheits- und Unfallkosten",
+      "en": "Medical expenses",
+      "form_label": "Krankheits- und Unfallkosten",
+      "plain_label": "Arzt-, Zahnarzt- und Spitalkosten (über Selbstbehalt)",
+      "source": "deduction",
+      "keys": [
+        "medical_expenses"
+      ]
+    },
+    {
+      "mapping_key": "deduction.donations",
+      "ziffer": "22.2",
+      "number": "324",
+      "page": 3,
+      "de": "Gemeinnützige Zuwendungen",
+      "en": "Charitable donations",
+      "form_label": "Gemeinnützige Zuwendungen",
+      "plain_label": "Spenden",
+      "source": "deduction",
+      "keys": [
+        "donations"
+      ]
+    },
+    {
+      "mapping_key": "income.net_pure",
+      "number": "350",
+      "ziffer": "23",
+      "page": 3,
+      "de": "Reineinkommen",
+      "en": "Adjusted net income",
+      "form_label": "Reineinkommen",
+      "plain_label": "Einkommen nach Arzt- und Spendenabzug",
+      "source": "stage",
+      "keys": [
+        "adjusted"
+      ]
+    },
+    {
+      "mapping_key": "deduction.child_home",
+      "number": "370",
+      "ziffer": "24.1",
+      "page": 3,
+      "de": "Abzug für Kinder in Ihrem Haushalt",
+      "en": "Child deduction",
+      "form_label": "Abzug für Kinder in Ihrem Haushalt",
+      "plain_label": "Kinderabzug",
+      "source": "child_deduction",
+      "keys": [
+        "child_deduction"
+      ]
+    },
+    {
+      "mapping_key": "deduction.supported_persons",
+      "ziffer": "24.2",
+      "number": "374",
+      "page": 3,
+      "de": "Abzug für unterstützte Personen",
+      "en": "Support deduction",
+      "form_label": "Abzug für unterstützte Personen",
+      "plain_label": "Abzug, wenn du jemanden unterstützt",
+      "source": "deduction",
+      "keys": [
+        "support_deduction"
+      ]
+    },
+    {
+      "mapping_key": "deduction.married",
+      "number": "365",
+      "ziffer": "24.3",
+      "page": 3,
+      "de": "Abzug für Ehegatten / Partn.",
+      "en": "Married-couple deduction",
+      "form_label": "Abzug für Ehegatten / Partn.",
+      "plain_label": "Verheiratetenabzug",
+      "source": "deduction",
+      "keys": [
+        "married_deduction"
+      ]
+    },
+    {
+      "mapping_key": "income.taxable",
+      "number": "390",
+      "ziffer": "25",
+      "page": 3,
+      "de": "Steuerbares Einkommen gesamt",
+      "en": "Taxable income",
+      "form_label": "Steuerbares Einkommen gesamt",
+      "plain_label": "Einkommen, auf das du Steuern zahlst",
+      "source": "stage",
+      "keys": [
+        "taxable"
+      ]
+    },
+    {
+      "mapping_key": "assets.securities_cash_accounts",
+      "number": "400",
+      "ziffer": "30.1",
+      "page": 4,
+      "de": "Wertschriften und Guthaben",
+      "en": "Securities and deposits",
+      "form_label": "Wertschriften und Guthaben",
+      "plain_label": "Bankkonten, Aktien, Fonds (aus dem Wertschriftenverzeichnis)",
+      "source": "asset",
+      "keys": [
+        "securities"
+      ]
+    },
+    {
+      "mapping_key": "assets.cash_gold",
+      "number": "404",
+      "ziffer": "30.2",
+      "page": 4,
+      "de": "Bargeld, Gold und andere Edelmetalle",
+      "en": "Cash and precious metals",
+      "form_label": "Bargeld, Gold und andere Edelmetalle",
+      "plain_label": "Bargeld und Gold",
+      "source": "asset",
+      "keys": [
+        "cash"
+      ]
+    },
+    {
+      "mapping_key": "assets.life_insurance",
+      "number": "406",
+      "ziffer": "30.3",
+      "page": 4,
+      "de": "Lebens- und Rentenversicherungen, Steuerwert",
+      "en": "Life insurance",
+      "form_label": "Lebens- und Rentenversicherungen, Steuerwert",
+      "plain_label": "Lebensversicherung (Rückkaufswert)",
+      "source": "asset",
+      "keys": [
+        "life_insurance"
+      ]
+    },
+    {
+      "mapping_key": "assets.vehicles",
+      "number": "412",
+      "ziffer": "30.4",
+      "page": 4,
+      "de": "Motorfahrzeuge",
+      "en": "Vehicles",
+      "form_label": "Motorfahrzeuge",
+      "plain_label": "Eigenes Auto oder Motorrad",
+      "source": "asset",
+      "keys": [
+        "vehicle"
+      ]
+    },
+    {
+      "mapping_key": "assets.other",
+      "number": "416",
+      "ziffer": "30.6",
+      "page": 4,
+      "de": "Übrige Vermögenswerte",
+      "en": "Other assets",
+      "form_label": "Übrige Vermögenswerte",
+      "plain_label": "Anderes Vermögen",
+      "source": "asset",
+      "keys": [
+        "other"
+      ]
+    },
+    {
+      "mapping_key": "assets.total",
+      "ziffer": "33",
+      "number": "460",
+      "page": 4,
+      "de": "Total der Vermögenswerte",
+      "en": "Total assets",
+      "form_label": "Total der Vermögenswerte",
+      "plain_label": "Ganzes Vermögen",
+      "source": "calculation",
+      "keys": [
+        "gross_wealth"
+      ]
+    },
+    {
+      "mapping_key": "assets.debts",
+      "number": "470",
+      "ziffer": "34",
+      "page": 4,
+      "de": "Schulden",
+      "en": "Liabilities",
+      "form_label": "Schulden",
+      "plain_label": "Schulden",
+      "source": "asset",
+      "keys": [
+        "debt"
+      ]
+    },
+    {
+      "mapping_key": "assets.taxable",
+      "ziffer": "35",
+      "number": "490",
+      "page": 4,
+      "de": "Steuerbares Vermögen gesamt",
+      "en": "Taxable wealth",
+      "form_label": "Steuerbares Vermögen gesamt",
+      "plain_label": "Vermögen, auf das du Steuern zahlst",
+      "source": "calculation",
+      "keys": [
+        "taxable_wealth"
+      ]
+    },
+    {
+      "mapping_key": "special.gifts_inheritance_received",
+      "number": "516",
+      "ziffer": "50.1",
+      "page": 4,
+      "de": "Schenkungen, Erbvorbezug, Erbschaften … erhalten",
+      "en": "Gifts and inheritance received",
+      "form_label": "Schenkungen, Erbvorbezug, Erbschaften … erhalten",
+      "plain_label": "Erhaltene Erbschaft oder Schenkung",
+      "source": "wealth",
+      "keys": [
+        "inheritance_gift_received"
+      ]
+    }
+  ]
 }

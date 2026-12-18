@@ -11,7 +11,7 @@ from typing import Any
 
 from app.core.config import settings
 from app.services.rules_data_service import rules_data_service
-from app.services.filing_mapping_service import get_form_mapping
+from app.services.filing_mapping_service import get_form_document, get_form_mapping
 from app.services.tax_engine_service import _adapt_profile
 from app.services.xml_export_service import get_reported_primary_salary
 
@@ -64,7 +64,8 @@ _FILING_CONFIG = json.loads(
 def get_filing_guide(tax_return, profile, calculation):
     """Return the same year-specific transfer values for the web view and PDF."""
     config = _FILING_CONFIG["cantons"].get(tax_return.canton_code, {})
-    source = config.get("forms", {}).get(str(tax_return.tax_year))
+    document = get_form_document(tax_return.canton_code, tax_return.tax_year)
+    source = document.get("source")
     details = _mapping(getattr(calculation, "calculation_details", None))
     income = _mapping(getattr(profile, "income_data", None))
 
@@ -103,8 +104,29 @@ def get_filing_guide(tax_return, profile, calculation):
         "debt": abs(_number(breakdown.get("liabilities")) or Decimal(0)),
     }
     rows = []
+    personal = _mapping(getattr(profile, "personal_data", None))
+    pension = deductions.get("has_pillar2", personal.get("has_pillar2"))
+    if pension is not None and source:
+        rows.append({"page": 1, "number": "pension_fund_member", "ziffer": "Seite 1",
+                     "de": "Ordentliche Beiträge an die Pensionskasse (2. Säule)",
+                     "en": "Regular occupational pension contributions (Pillar 2)",
+                     "form_label": "Ordentliche Beiträge an die Pensionskasse (2. Säule)",
+                     "plain_label": "Beiträge im Steuerjahr", "source_label": "Steuerprofil",
+                     "text": "Ja" if pension else "Nein", "text_en": "Yes" if pension else "No"})
+    if source and deductions.get("child_residence", personal.get("child_residence", "me")) != "other":
+        for index, child in enumerate(personal.get("children") or []):
+            if not isinstance(child, dict):
+                continue
+            name = child.get("name") or " ".join(str(child.get(k) or "") for k in ("first_name", "last_name")).strip()
+            birth = child.get("date_of_birth") or child.get("birth_year")
+            value = " · ".join(str(v) for v in (name, birth) if v)
+            if value:
+                rows.append({"page": 1, "number": f"child_{index + 1}", "ziffer": "Seite 1",
+                             "de": "Kinder im Haushalt", "en": "Children in household",
+                             "form_label": "Kinder im Haushalt", "plain_label": "Name und Geburtsdatum/-jahr",
+                             "source_label": "Steuerprofil", "text": value, "text_en": value})
     mapping = get_form_mapping(tax_return.canton_code, tax_return.tax_year)
-    for field in config.get("fields", []) if source else []:
+    for field in document.get("guide_fields", []) if source else []:
         canonical = mapping.get(field.get("mapping_key"), {})
         field = {**field, "form_label": canonical.get("form_label", field["form_label"]),
                  "plain_label": canonical.get("plain_label", field["plain_label"])}
@@ -141,7 +163,7 @@ def get_filing_guide(tax_return, profile, calculation):
                 "plain_label": field.get("plain_label", field["de"]),
                 "source_label": "Steuerprofil" if field["source"] == "income" else "Steuerberechnung",
             } | values)
-    return {"mode": config.get("mode", _FILING_CONFIG["default_mode"]), "source": source, "rows": rows, "attachments_checklist": config.get("attachments_checklist", [])}
+    return {"mode": config.get("mode", document.get("mode", _FILING_CONFIG["default_mode"])), "source": source, "rows": rows, "attachments_checklist": document.get("attachments_checklist", [])}
 
 
 _ASSET_LABELS = {
@@ -203,6 +225,8 @@ def _render_filing_guide(tax_return, profile, calculation, lang, documents, guid
                 continue
             label = row["form_label"] if de else row["en"]
             lines = [Paragraph(f"[ ] <b>{escape('Ziffer ' + row['ziffer'] + ' · ' + label)}</b>", body)]
+            if row.get("text"):
+                lines.append(p(row["text"] if de else row.get("text_en", row["text"]), amount_style))
             for field, name in (("amount", ""), ("canton", t("Staatssteuer: ", "Cantonal: ")), ("federal", t("Bundessteuer: ", "Federal: "))):
                 if field in row:
                     lines.append(p(f"{name}{row[field]}", amount_style))

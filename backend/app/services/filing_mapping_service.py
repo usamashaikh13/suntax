@@ -7,14 +7,18 @@ _MAPPING_DIR = Path(__file__).resolve().parents[1] / "data" / "filing_mappings"
 
 
 @lru_cache(maxsize=64)
-def get_form_mapping(canton: str, year: int):
+def get_form_document(canton: str, year: int):
     if len(canton) != 2 or not canton.isascii() or not canton.isalpha():
         return {}
     path = _MAPPING_DIR / f"{canton.lower()}_{int(year)}.json"
     if not path.is_file():
         return {}
     data = json.loads(path.read_text(encoding="utf-8"))
-    return {field["key"]: field for field in data["fields"]}
+    return data
+
+
+def get_form_mapping(canton: str, year: int):
+    return {field["key"]: field for field in get_form_document(canton, year).get("fields", [])}
 
 
 def mapped_xml_element(mapping, key, expected_parent, fallback):
