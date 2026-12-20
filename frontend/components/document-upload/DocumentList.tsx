@@ -59,6 +59,8 @@ export function DocumentList({ documents, onDelete, onRefresh }: Props) {
 
   const categoryLabels: Record<string, string> = {
     salary_certificate: dict.documents.typeSalary,
+    qualified_participation_form: isGerman ? 'Qualifizierte Beteiligungen (Formular 345)' : 'Qualified Participation Form (345)',
+    capital_payment_certificate: isGerman ? 'Bescheinigung Kapitalbezug' : 'Pension Capital Payment Certificate',
     bank_statement: dict.documents.typeBank,
     securities_statement: dict.documents.typeSecurities,
     pillar3a: dict.documents.typePillar3a,

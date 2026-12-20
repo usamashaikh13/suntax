@@ -14,6 +14,7 @@ interface Props {
   taxableWealth?: number | null
   federalTax?: number | null
   cantonalTax?: number | null
+  capitalTax?: number | null
   totalTax?: number | null
   vstRefund?: number | null
   cantonCode?: string
@@ -35,6 +36,7 @@ export function LiveTaxCounter({
   taxableWealth = null,
   federalTax = null,
   cantonalTax = null,
+  capitalTax = null,
   totalTax = null,
   vstRefund = 0,
   cantonCode = 'ZH',
@@ -150,6 +152,12 @@ export function LiveTaxCounter({
                 <div className="flex justify-between items-center text-slate-600 text-[11px]">
                   <span>{isGerman ? 'Kanton + Gemeinde ca.' : 'Canton + Municipality approx.'}</span>
                   <span className="font-mono font-medium">CHF {fmt(cantonalTax)}</span>
+                </div>
+              )}
+              {capitalTax !== null && Number(capitalTax) > 0 && (
+                <div className="flex justify-between text-xs text-slate-600">
+                  <span>{isGerman ? 'Kapitalleistungssteuer' : 'Pension capital tax'}</span>
+                  <span className="font-mono font-medium">CHF {fmt(capitalTax)}</span>
                 </div>
               )}
 

@@ -57,6 +57,7 @@ class PersonalData(BaseModel):
     address_city: Optional[str] = None
     nationality: Optional[str] = None
     # Spouse fields (if married)
+    spouse_confession: Optional[str] = None
     spouse_first_name: Optional[str] = None
     spouse_last_name: Optional[str] = None
     spouse_ahv_number: Optional[str] = None

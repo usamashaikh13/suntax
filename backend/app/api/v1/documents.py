@@ -73,6 +73,8 @@ storage = StorageService()
 
 SUPPORTED_CATEGORIES = [
     "salary_certificate",
+    "qualified_participation_form",
+    "capital_payment_certificate",
     "bank_statement",
     "securities_statement",
     "pillar3a",

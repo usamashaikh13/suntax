@@ -169,6 +169,11 @@ class TaxCalculationResult(BaseModel):
     municipal_income_tax: Decimal = Field(..., ge=0, description="Municipal income tax = cantonal × (multiplier / 100) (CHF)")
     church_tax: Decimal = Field(default=Decimal("0"), ge=0, description="Church tax if customer is a registered member (CHF)")
     personal_tax: Decimal = Field(default=Decimal("0"), ge=0, description="Personal tax (CHF)")
+    capital_tax_federal: Decimal = Field(default=Decimal("0"), ge=0)
+    capital_tax_canton: Decimal = Field(default=Decimal("0"), ge=0)
+    capital_tax_municipal: Decimal = Field(default=Decimal("0"), ge=0)
+    capital_tax_church: Decimal = Field(default=Decimal("0"), ge=0)
+    capital_tax_total: Decimal = Field(default=Decimal("0"), ge=0)
     deduction_notices: list[dict[str, Any]] = Field(default_factory=list)
 
     # Wealth taxes
@@ -237,7 +242,11 @@ class TaxCalculationResult(BaseModel):
             + self.personal_tax
             + self.wealth_tax_canton
             + self.wealth_tax_municipal
+            + self.capital_tax_total
         )
+        capital_components = self.capital_tax_federal + self.capital_tax_canton + self.capital_tax_municipal + self.capital_tax_church
+        if self.capital_tax_total != capital_components:
+            raise ValueError("capital_tax_total does not match capital tax components")
         # Allow for minor rounding (< 1 CHF)
         if abs(self.total_tax - expected) >= Decimal("1"):
             raise ValueError(
@@ -255,6 +264,11 @@ class TaxCalculationResult(BaseModel):
             "municipal_income_tax": self.municipal_income_tax,
             "wealth_tax_canton": self.wealth_tax_canton,
             "wealth_tax_municipal": self.wealth_tax_municipal,
+            "capital_tax_federal": self.capital_tax_federal,
+            "capital_tax_canton": self.capital_tax_canton,
+            "capital_tax_municipal": self.capital_tax_municipal,
+            "capital_tax_church": self.capital_tax_church,
+            "capital_tax_total": self.capital_tax_total,
             "total_tax": self.total_tax,
         }
 

@@ -493,6 +493,12 @@
               "mortgage_statement"
             ]
           },
+          "qualified_participation": {
+            "requirement": "required",
+            "label": "Formular 345 – Qualifizierte Beteiligungen im Privatvermögen",
+            "form_field": "16.5",
+            "doc_types": ["qualified_participation_form"]
+          },
           "capital": {
             "requirement": "required",
             "label": "Bescheinigung Kapitalbezug",

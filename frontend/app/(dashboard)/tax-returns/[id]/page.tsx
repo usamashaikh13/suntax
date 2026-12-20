@@ -1034,6 +1034,7 @@ export default function TaxReturnDetailPage() {
                   Number(calculation?.results?.municipal_income_tax ?? calculation?.municipal_income_tax ?? 0)
                 : null
             }
+            capitalTax={calculation?.results?.capital_tax_total ?? null}
             totalTax={calculation?.results?.total_tax ?? calculation?.total_tax ?? null}
             vstRefund={calculation?.results?.vst_refund ?? calculation?.vst_refund ?? 0}
             cantonCode={taxReturn.canton_code}

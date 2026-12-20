@@ -50,6 +50,8 @@ const MAX_SIZE = 50 * 1024 * 1024; // 50 MB
 
 const DOCUMENT_CATEGORY_LABELS_DE: Record<string, string> = {
   salary_certificate: 'Lohnausweis',
+  qualified_participation_form: 'Qualifizierte Beteiligungen (Formular 345)',
+  capital_payment_certificate: 'Bescheinigung Kapitalbezug',
   bank_statement: 'Bankauszug',
   securities_statement: 'Wertschriftenverzeichnis',
   pillar3a: 'Säule-3a-Bescheinigung',

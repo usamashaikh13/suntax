@@ -93,6 +93,18 @@
         "velo": 700,
         "car": 0.7
       },
+      "special_taxes": {
+        "qualified_participation_deduction_canton_pct": 50,
+        "qualified_participation_deduction_federal_pct": 30,
+        "capital_payment_rate_divisor": 20,
+        "capital_payment_min_simple_rate_pct": 2,
+        "capital_payment_federal_tariff_divisor": 5,
+        "capital_payment_rate_percent_decimals": 3,
+        "source_participations": "https://www.zh.ch/content/dam/zhweb/bilder-dokumente/themen/steuern-finanzen/steuern/natuerlichepersonen/jahrunabhaengig/est-formulare/345_qb_privatv_zh_2020_def.pdf",
+        "source_capital_payments": "https://www.zh.ch/de/steuern-finanzen/steuern/treuhaender/steuerbuch/steuerbuch-definition/zstb-22-1.html",
+        "source_federal": "DBG Art. 38 / Art. 36 Abs. 1 und 2",
+        "calculator_reference": "https://www.zh.ch/de/steuern-finanzen/steuern/steuern-natuerliche-personen/steuererklaerung-natuerliche-personen/steuerrechner.html"
+      },
       "y2026": {
         "kid": 9400,
         "comm": {

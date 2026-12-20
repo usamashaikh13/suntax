@@ -396,6 +396,16 @@ export function TaxProfileViewer({
                 </label>
               );
             })}
+            <label className="grid gap-1">{isGerman ? 'Konfession Person 2' : 'Partner 2 religion'}
+              <select className="rounded-lg border bg-white p-2" value={pData.spouse_confession || ''}
+                onChange={e => updateSectionField('personal_data','spouse_confession',e.target.value)}>
+                <option value="">{isGerman ? 'Nicht angegeben' : 'Not provided'}</option>
+                <option value="none">{isGerman ? 'Keine / andere' : 'None / other'}</option>
+                <option value="reformed">{isGerman ? 'Evangelisch-reformiert' : 'Reformed'}</option>
+                <option value="catholic">{isGerman ? 'Römisch-katholisch' : 'Roman Catholic'}</option>
+                <option value="christ_catholic">{isGerman ? 'Christkatholisch' : 'Christian Catholic'}</option>
+              </select>
+            </label>
           </CardContent>
         </Card>
       )}
@@ -601,8 +611,8 @@ export function TaxProfileViewer({
                 ['unemployment_income', 'Arbeitslosenentschädigung (CHF)', 'Unemployment insurance (CHF)'],
                 ['child_alimony_received', 'Erhaltener Unterhalt für minderjährige Kinder (CHF)', 'Maintenance received for minor children (CHF)'],
                 ['other_pension_2', 'Weitere Rente – steuerbarer Betrag (CHF)', 'Additional pension – taxable amount (CHF)'],
-                ['qualified_participations_income', 'Davon qualifizierte Beteiligungserträge (CHF)', 'Of which qualified participation income (CHF)'],
-                ['capital_payments', 'Kapitalleistungen aus Vorsorge (CHF)', 'Pension capital payments (CHF)'],
+                ['qualified_participations_income', 'Davon qualifizierte Beteiligungserträge im Privatvermögen (CHF)', 'Of which qualified private participation income (CHF)'],
+                ['capital_payments', 'Kapitalleistungen aus Vorsorge im Steuerjahr, inkl. Person 2 (CHF)', 'Total pension capital payments in tax year, including partner 2 (CHF)'],
                 ...(isMarried ? [
                   ['side_job_income_spouse', 'Nebenerwerb Person 2 (CHF)', 'Partner 2 secondary employment (CHF)'],
                   ['ahv_pension_spouse', 'AHV-/IV-Rente Person 2 (CHF)', 'Partner 2 OASI/DI pension (CHF)'],
@@ -620,8 +630,8 @@ export function TaxProfileViewer({
               ))}
             </div>
             <p className="text-[11px] text-slate-500">{isGerman
-              ? 'Beteiligungserträge sind bereits im Wertschriftenertrag enthalten. Die Teilbesteuerung und die separate Steuer auf Kapitalleistungen müssen in der kantonalen Software geprüft werden.'
-              : 'Qualified participation income is already included in securities income. Check partial taxation and the separate tax on capital payments in the cantonal software.'}</p>
+              ? 'Qualifizierte Beteiligungserträge (mindestens 10% Beteiligung) sind bereits im Wertschriftenertrag enthalten. Gib alle steuerbaren Vorsorgekapitalleistungen des Jahres für beide Personen an; sie werden separat besteuert.'
+              : 'Qualified private participation income (at least 10% ownership) is included in securities income. Enter all taxable pension capital payouts received in the year by both partners; these are taxed separately.'}</p>
             {extraIncome.map((item: any, index: number) => (
               <div key={index} className="grid grid-cols-2 gap-2">
                 <label>{isGerman ? 'Weitere Einkünfte – Bezeichnung' : 'Other income – description'}

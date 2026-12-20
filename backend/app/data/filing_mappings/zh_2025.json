@@ -1192,12 +1192,14 @@
       "ziffer": "16.5",
       "page": 3,
       "de": "Weitere Abzüge (z.B. Beiträge an politische Parteien)",
-      "en": "Other deductions (political donations)",
+      "en": "Other deductions including partial taxation",
       "form_label": "Weitere Abzüge (z.B. Beiträge an politische Parteien)",
-      "plain_label": "Parteibeiträge",
-      "source": "deduction",
+      "plain_label": "Weitere Abzüge (inkl. Teilbesteuerung gemäss Formular 345)",
+      "source": "deduction_sum",
       "keys": [
-        "party_donations"
+        "party_donations",
+        "other_deductions",
+        "qualified_participation_deduction"
       ]
     },
     {

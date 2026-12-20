@@ -37,6 +37,8 @@ export enum DocumentType {
 
 export const DOCUMENT_CATEGORIES = [
   { value: 'salary_certificate', label: 'Salary Certificate' },
+  { value: 'qualified_participation_form', label: 'Qualified Participation Form (345)' },
+  { value: 'capital_payment_certificate', label: 'Pension Capital Payment Certificate' },
   { value: 'bank_statement', label: 'Bank Statement' },
   { value: 'securities_statement', label: 'Securities Statement' },
   { value: 'pillar3a', label: 'Pillar 3a Certificate' },

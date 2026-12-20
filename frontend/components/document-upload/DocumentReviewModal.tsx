@@ -109,6 +109,8 @@ const HUMAN_FIELD_LABELS_EN: Record<string, string> = {
 
 const CATEGORY_NAMES_DE: Record<string, string> = {
   salary_certificate: 'Lohnausweis',
+  qualified_participation_form: 'Qualifizierte Beteiligungen (Formular 345)',
+  capital_payment_certificate: 'Bescheinigung Kapitalbezug',
   bank_statement: 'Bankauszug / Kontoauszug',
   securities_statement: 'Wertschriftenverzeichnis',
   pillar3a: 'Säule 3a Bescheinigung',
@@ -132,6 +134,8 @@ const CATEGORY_NAMES_DE: Record<string, string> = {
 
 const CATEGORY_NAMES_EN: Record<string, string> = {
   salary_certificate: 'Salary Certificate',
+  qualified_participation_form: 'Qualified Participation Form (345)',
+  capital_payment_certificate: 'Pension Capital Payment Certificate',
   bank_statement: 'Bank Statement',
   securities_statement: 'Securities Statement',
   pillar3a: 'Pillar 3a Certificate',

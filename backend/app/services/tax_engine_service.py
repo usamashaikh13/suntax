@@ -299,6 +299,7 @@ class TaxProfile:
     working_days: int = 240                            # default standard 240 days
     home_office_days: int = 0                          # days worked from home (reduces commute days)
     holidays: int = 0                                  # holidays/vacation days beyond standard
+    spouse_confession: str = ""                         # reported separately for joint church tax
     confession: str = ""                               # "reformed" | "catholic" | "christ_catholic" | "none" | ""
     is_church_member: bool = False                     # church tax liability
     church_tax_rate: Decimal = Decimal("0.10")         # fallback % of simple tax if parish delta absent
@@ -1078,15 +1079,19 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
     pillar3a_catchup = _val(deductions.get("pillar3a_catchup"))
     education_expenses = _val(deductions.get("education_expenses") or deductions.get("education"))
     commute_spouse = _val(deductions.get("commute_spouse") or deductions.get("commuting_spouse"))
-    confession_raw = str(personal.get("confession") or personal.get("religion") or "").lower().strip()
-    if confession_raw in ("reformed", "evangelical", "protestant", "evangelisch-reformiert", "reformiert", "ref"):
-        confession = "reformed"
-    elif confession_raw in ("catholic", "roman_catholic", "römisch-katholisch", "katholisch", "kath"):
-        confession = "catholic"
-    elif confession_raw in ("christian_catholic", "christ_catholic", "christkatholisch", "ckr", "chk"):
-        confession = "christ_catholic"
-    else:
-        confession = "none" if confession_raw in ("none", "keine", "konfessionslos") else ""
+    def normalize_confession(value):
+        raw = str(value or "").lower().strip()
+        if raw in ("111", "reformed", "evangelical", "protestant", "evangelisch-reformiert", "reformiert", "ref"):
+            return "reformed"
+        if raw in ("121", "catholic", "roman_catholic", "römisch-katholisch", "katholisch", "kath"):
+            return "catholic"
+        if raw in ("122", "christian_catholic", "christ_catholic", "christkatholisch", "ckr", "chk"):
+            return "christ_catholic"
+        return "none" if raw in ("200", "none", "keine", "konfessionslos", "other") else ""
+
+    confession = normalize_confession(personal.get("confession") or personal.get("religion"))
+    spouse_personal = personal.get("partner2") or personal.get("spouse") or {}
+    spouse_confession = normalize_confession(personal.get("spouse_confession") or spouse_personal.get("confession") or spouse_personal.get("religion"))
     is_church_member = confession in ("reformed", "catholic", "christ_catholic")
     church_rate = _val(personal.get("church_tax_rate") or deductions.get("church_tax_rate") or Decimal("0.10"))
 
@@ -1200,6 +1205,7 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
         home_office_days=home_office_days,
         holidays=holidays,
         confession=confession,
+        spouse_confession=spouse_confession,
         is_church_member=is_church_member,
         church_tax_rate=church_rate,
         custody_type=custody_norm,
@@ -1525,7 +1531,15 @@ class TaxCalculationEngine:
 
         # Church tax (if member — uses verified parish multiplier on simple income+wealth tax when available)
         church_tax = Decimal("0")
-        if profile.is_church_member:
+        church_map = getattr(rules, "municipality_church_multipliers", {}) or {}
+        if rules.canton_code == "ZH" and is_married and church_map:
+            for confession in (profile.confession, profile.spouse_confession):
+                multiplier = Decimal(str(church_map.get(confession, 0)))
+                church_tax += _chf((simple_cantonal_income_tax + cantonal_wealth_simple) * multiplier / Decimal("200"))
+            if church_tax:
+                _line(f"Church Tax ({rules.municipality_name})", church_tax, "church_tax",
+                      "StG ZH § 201 / ZStB 201.1", canton=rules.canton_code)
+        elif profile.is_church_member:
             church_map = getattr(rules, "municipality_church_multipliers", {}) or {}
             conf_key = (profile.confession or "reformed").lower()
             if conf_key in church_map and church_map[conf_key] > 0:
@@ -1555,6 +1569,41 @@ class TaxCalculationEngine:
         # STEP 7: TOTALS (Milestone 2: strictly labeled « ca. CHF … »)
         # ===================================================================
 
+        special_rules = rules_data_service.get_canton_rules(rules.canton_code, rules.tax_year).get("special_taxes", {})
+        capital_federal = capital_canton = capital_municipal = capital_church = _ZERO
+        if profile.capital_payments > _ZERO and special_rules:
+            capital_base = _taxable_income_chf(profile.capital_payments)
+            rate_base = _taxable_income_chf(capital_base / Decimal(str(special_rules["capital_payment_rate_divisor"])))
+            # The published Zürich calculator rounds the annual rate base to
+            # hundreds, truncates its percentage to three decimals, and truncates
+            # simple tax to whole CHF before applying municipal multipliers.
+            if rate_base > _ZERO:
+                rate = _apply_progressive_bracket(rate_base, canton_income_brackets) / rate_base * Decimal("100")
+                percentage_precision = Decimal(1).scaleb(-int(special_rules["capital_payment_rate_percent_decimals"]))
+                rate = max(Decimal(str(special_rules["capital_payment_min_simple_rate_pct"])),
+                           rate.quantize(percentage_precision, rounding=ROUND_DOWN))
+                capital_simple = (capital_base * rate / Decimal("100")).to_integral_value(rounding=ROUND_DOWN)
+                capital_canton = _chf(capital_simple * state_mult / Decimal("100"))
+                capital_municipal = _chf(capital_simple * muni_multiplier / Decimal("100"))
+                church_map = rules.municipality_church_multipliers or {}
+                # For a joint return, each spouse is assessed on half of the
+                # simple capital tax at their own parish multiplier.
+                confessions = (profile.confession, profile.spouse_confession) if is_married else (profile.confession,)
+                for confession in confessions:
+                    if confession in church_map and church_map[confession] > 0:
+                        capital_church += _chf(capital_simple / len(confessions) * Decimal(str(church_map[confession])) / Decimal("100"))
+            federal_capital_brackets = rules.federal_brackets_married if (is_married or use_elterntarif) else rules.federal_brackets_single
+            capital_federal = _fed_chf(_apply_progressive_bracket(capital_base, federal_capital_brackets)
+                                      / Decimal(str(special_rules["capital_payment_federal_tariff_divisor"])))
+            for label, amount, code in (
+                ("Kapitalleistungssteuer Bund", capital_federal, "capital_tax_federal"),
+                ("Kapitalleistungssteuer Kanton", capital_canton, "capital_tax_canton"),
+                ("Kapitalleistungssteuer Gemeinde", capital_municipal, "capital_tax_municipal"),
+                ("Kapitalleistungssteuer Kirche", capital_church, "capital_tax_church"),
+            ):
+                _line(label, amount, code, special_rules["source_federal"] if code == "capital_tax_federal" else "StG ZH § 37 / ZStB 22.1")
+        capital_tax_total = _chf(capital_federal + capital_canton + capital_municipal + capital_church)
+
         personal_tax = Decimal("24") * n_persons if rules.canton_code == "ZH" else _ZERO
         if personal_tax:
             _line("Personalsteuer", personal_tax, "personal_tax", "StG ZH § 200", canton="ZH")
@@ -1566,6 +1615,7 @@ class TaxCalculationEngine:
             + personal_tax
             + wealth_tax_canton
             + wealth_tax_municipal
+            + capital_tax_total
         )
         _line("Total Tax (ca. CHF)", total_tax, "total_tax", "All levels")
 
@@ -1600,8 +1650,11 @@ class TaxCalculationEngine:
             and year_exact
             and rules_data_service.is_canton_available(rules.canton_code, rules.tax_year)
         )
-        special_tax_review = profile.qualified_participations_income > _ZERO or profile.capital_payments > _ZERO
-        tariff_status = "official_verified" if canton_exact and not special_tax_review else "estimate_only"
+        special_tax_review = (profile.qualified_participations_income > _ZERO or profile.capital_payments > _ZERO) and not special_rules
+        capital_religion_missing = profile.capital_payments > _ZERO and bool(special_rules) and (
+            not profile.confession or (is_married and not profile.spouse_confession)
+        )
+        tariff_status = "official_verified" if canton_exact and not special_tax_review and not capital_religion_missing else "estimate_only"
         estimate_warning = (
             None
             if canton_exact
@@ -1610,11 +1663,18 @@ class TaxCalculationEngine:
 
         if special_tax_review:
             estimate_warning = "Teilbesteuerung qualifizierter Beteiligungen und/oder separate Kapitalleistungssteuer in der kantonalen Software prüfen."
+        if capital_religion_missing:
+            estimate_warning = "Nicht beantwortete Konfessionen sind in der Kapitalleistungs-Kirchensteuer nicht berücksichtigt."
         deduction_notices = []
-        if profile.qualified_participations_income > _ZERO:
-            deduction_notices.append({"code": "qualified_participations_review"})
-        if profile.capital_payments > _ZERO:
-            deduction_notices.append({"code": "capital_payments_review"})
+        if special_tax_review:
+            if profile.qualified_participations_income > _ZERO:
+                deduction_notices.append({"code": "qualified_participations_review"})
+            if profile.capital_payments > _ZERO:
+                deduction_notices.append({"code": "capital_payments_review"})
+        elif profile.capital_payments > _ZERO:
+            deduction_notices.append({"code": "capital_payments_separate"})
+        if capital_religion_missing:
+            deduction_notices.append({"code": "capital_religion_missing"})
         if profile.pillar3a_contribution > _ZERO and not (
             profile.is_self_employed or profile.gross_employment_income > _ZERO
             or profile.side_job_income > _ZERO or profile.daily_allowances > _ZERO
@@ -1652,6 +1712,11 @@ class TaxCalculationEngine:
             municipal_income_tax=municipal_income_tax,
             church_tax=church_tax,
             personal_tax=personal_tax,
+            capital_tax_federal=capital_federal,
+            capital_tax_canton=capital_canton,
+            capital_tax_municipal=capital_municipal,
+            capital_tax_church=capital_church,
+            capital_tax_total=capital_tax_total,
             deduction_notices=deduction_notices,
             wealth_tax_canton=wealth_tax_canton,
             wealth_tax_municipal=wealth_tax_municipal,
@@ -1660,7 +1725,7 @@ class TaxCalculationEngine:
             breakdown=breakdown,
             canton_has_exact_multipliers=canton_exact,
             tariff_status=tariff_status,
-            is_estimate_only=not canton_exact or special_tax_review,
+            is_estimate_only=not canton_exact or special_tax_review or capital_religion_missing,
             estimate_warning=estimate_warning,
         )
         if _compute_savings:
@@ -2301,6 +2366,19 @@ class TaxCalculationEngine:
                 "explanation": label,
             })
         dmap["other"] = other_amt
+
+        special_rules = rules_data_service.get_canton_rules(rules.canton_code, rules.tax_year).get("special_taxes", {})
+        participation_rate = special_rules.get(f"qualified_participation_deduction_{lvl}_pct")
+        if profile.qualified_participations_income > _ZERO and participation_rate is not None:
+            exempt = _chf(profile.qualified_participations_income * Decimal(str(participation_rate)) / Decimal("100"))
+            items.append({
+                "code": "qualified_participation_deduction",
+                "label": "Teilbesteuerung qualifizierter Beteiligungen",
+                "amount": exempt, "level": lvl, "form_field": "16.5", "rule_type": "rate",
+                "source_ref": "DBG Art. 20 Abs. 1bis" if lvl == "federal" else "StG ZH § 20 Abs. 2 / Formular 345",
+                "explanation": f"{participation_rate}% des qualifizierten Bruttoertrags",
+            })
+            dmap["other"] += exempt
 
         # Compute statutory Reineinkommen BEFORE income-dependent deductions (§§ 26-31 StG / Art. 26-33 DBG)
         pre_dependent_sum = sum(

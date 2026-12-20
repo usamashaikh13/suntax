@@ -140,7 +140,8 @@ export function TaxCalculationDisplay({
       calculation.wealth_tax ??
       (Number(r.wealth_tax_canton || 0) + Number(r.wealth_tax_municipal || 0))
   )
-  const totalTax = Number(r.total_tax ?? calculation.total_tax_due ?? (fedTax + canTax + munTax + wealthTax))
+  const capitalTax = Number(r.capital_tax_total || 0)
+  const totalTax = Number(r.total_tax ?? calculation.total_tax_due ?? (fedTax + canTax + munTax + wealthTax + capitalTax))
   const cantonTaxableIncome = Number(r.canton_taxable_income ?? r.taxable_income ?? calculation.taxable_income ?? 0)
   const federalTaxableIncome = Number(r.federal_taxable_income ?? r.taxable_income ?? calculation.taxable_income ?? 0)
   const taxableIncome = cantonTaxableIncome
@@ -245,10 +246,27 @@ export function TaxCalculationDisplay({
         {Number(r.church_tax) > 0 && (
           <TaxSummaryCard label={isGerman ? 'Kirchensteuer' : 'Church Tax'} amount={Number(r.church_tax)} color="border-[#ECE8DF]" icon={Building} />
         )}
+        {capitalTax > 0 && (
+          <TaxSummaryCard label={isGerman ? 'Separate Kapitalleistungssteuer' : 'Separate pension capital tax'} amount={capitalTax} color="border-[#ECE8DF]" icon={Building} />
+        )}
         {Number(r.personal_tax) > 0 && (
           <TaxSummaryCard label={isGerman ? 'Personalsteuer' : 'Personal Tax'} amount={Number(r.personal_tax)} color="border-[#ECE8DF]" icon={Building} />
         )}
       </div>
+
+      {capitalTax > 0 && (
+        <div className="rounded-xl border border-slate-200 p-3 space-y-2 text-xs">
+          <h4 className="font-semibold">{isGerman ? 'Kapitalleistungssteuer (separate Jahressteuer)' : 'Pension capital tax (separate annual assessment)'}</h4>
+          {[
+            [isGerman ? 'Bund' : 'Federal', r.capital_tax_federal],
+            [isGerman ? 'Kanton' : 'Canton', r.capital_tax_canton],
+            [isGerman ? 'Gemeinde' : 'Municipality', r.capital_tax_municipal],
+            [isGerman ? 'Kirche' : 'Church', r.capital_tax_church],
+          ].map(([label, amount]) => (
+            <div key={label} className="flex justify-between"><span>{label}</span><span className="font-mono">CHF {Number(amount || 0).toLocaleString('de-CH', {minimumFractionDigits:2, maximumFractionDigits:2})}</span></div>
+          ))}
+        </div>
+      )}
 
       {/* ── Addendum 1 Section 7: «So viel sparst du» Counterfactual Tax Savings ── */}
       {r.deduction_notices?.length > 0 && (
@@ -258,6 +276,8 @@ export function TaxCalculationDisplay({
             const amount = `CHF ${limit?.toLocaleString('de-CH') ?? '–'}`
             const messages: Record<string, string> = {
               qualified_participations_review: isGerman ? 'Qualifizierte Beteiligungserträge: Die Teilbesteuerung muss in der kantonalen Steuersoftware geprüft werden. Die Schätzung enthält den vollen Ertrag.' : 'Qualified participation income: confirm partial taxation in the cantonal software. This estimate includes the full income.',
+              capital_payments_separate: isGerman ? 'Kapitalleistungen werden getrennt vom ordentlichen Einkommen besteuert. Die separate Steuer ist im geschätzten Gesamtbetrag enthalten.' : 'Pension capital payments are taxed separately from ordinary income. Their separate tax is included in the estimated total.',
+              capital_religion_missing: isGerman ? 'Für unbeantwortete Konfessionen wurde keine Kapitalleistungs-Kirchensteuer berechnet. Bitte prüfe die Angaben.' : 'No pension capital church tax is included for unanswered religious affiliation. Please check your details.',
               capital_payments_review: isGerman ? 'Kapitalleistungen werden separat besteuert; diese Steuer ist in der Schätzung nicht enthalten.' : 'Capital payments are taxed separately; this tax is excluded from the estimate.',
               pillar3a_no_income: isGerman ? 'Säule 3a wurde ohne erfasstes Erwerbseinkommen nicht abgezogen. Prüfe deine Angaben.' : 'Pillar 3a was excluded because no earned income was recorded. Check your information.',
               pillar3a: isGerman ? `Säule 3a: Der Abzug ist auf ${amount} begrenzt.` : `Pillar 3a: The deduction is capped at ${amount}.`,

@@ -18,6 +18,7 @@ from app.core.config import settings
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
 RECEIPT_TRANSLATIONS_EN: Dict[str, str] = {
+    "qualified_participation": "Form 345 – qualified private participations",
     # Always required
     "lohn": "Salary certificate (Lohnausweis)",
     "lohn2": "Spouse salary certificate (Lohnausweis Partner 2)",
@@ -433,7 +434,8 @@ class RulesDataService:
             "korpW": _num(wealth.get("corporate_shares_value") or wealth.get("korpW")) > 0,
             "otherW": other_Assets_tot > 0,
             "debt": liab_total > 0,
-            "capital": _num(inc.get("capital_benefit_lump") or inc.get("capital")) > 0,
+            "capital": _num(inc.get("capital_payments") or inc.get("capital_benefit_lump") or inc.get("capital")) > 0,
+            "qualified_participation": _num(inc.get("qualified_participations_income")) > 0,
             "giftIn": _num(wealth.get("gift_inheritance_received") or wealth.get("giftIn")) > 0,
             "giftOut": _num(wealth.get("gift_given") or wealth.get("giftOut")) > 0,
         }

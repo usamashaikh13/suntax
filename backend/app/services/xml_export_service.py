@@ -43,6 +43,7 @@ _ATTACHMENT_CODES = {
     "bank_statement": "021", "kontoauszug": "021", "bankauszug": "021",
     "mortgage": "022", "hypothek": "022",
     "insurance": "024", "health_insurance": "024", "krankenkasse": "024",
+    "qualified_participation_form": "008",
 }
 
 
@@ -316,7 +317,7 @@ def _parse_religion_code(konf: Any) -> str:
         return s
     if "christ" in s:
         return "122"
-    if "röm" in s or "roem" in s or "kath" in s:
+    if "röm" in s or "roem" in s or "kath" in s or "cath" in s:
         return "121"
     if "ref" in s or "evang" in s:
         return "111"
@@ -715,8 +716,9 @@ class Ech0119ExportService:
 
             marital_el2 = _sub(p2, "maritalStatusTax")
             _sub_ns(marital_el2, NS_0011, "maritalStatus", civil_status_code)
-            if pd2.get("religion"):
-                _sub(p2, "religion", _parse_religion_code(pd2.get("religion")))
+            spouse_religion = pd.get("spouse_confession") or pd2.get("confession") or pd2.get("religion")
+            if spouse_religion:
+                _sub(p2, "religion", _parse_religion_code(spouse_religion))
             if pd2.get("job"):
                 _sub(p2, "job", _val(pd2.get("job")))
             if pd2.get("employer"):
@@ -963,8 +965,13 @@ class Ech0119ExportService:
                 _pair(_sub(deduction, form_element("deduction.professional_expenses", "mainForm/deduction", "jobExpensesPartner2", 1)), spouse_job_c, spouse_job_f)
 
         def emit_deduction(parent, name, code):
-            cantonal = _find_ded(canton_ded_list, code)
-            federal = _find_ded(federal_ded_list, code)
+            if code == "other_form_deductions":
+                group = ("party_donations", "other_deductions", "qualified_participation_deduction")
+                cantonal = sum((_find_ded(canton_ded_list, k) or 0 for k in group))
+                federal = sum((_find_ded(federal_ded_list, k) or 0 for k in group))
+            else:
+                cantonal = _find_ded(canton_ded_list, code)
+                federal = _find_ded(federal_ded_list, code)
             if code == "married_deduction" and canton_code == "ZH" and federal is not None and cantonal is None:
                 # Zürich form 300, Ziffer 24.3 has no cantonal married-couple
                 # deduction. This is an assessed non-applicable amount.
@@ -1039,7 +1046,7 @@ class Ech0119ExportService:
             ("furtherDeductionJobOrientedFurtherEducationCost", "education"),
             ("furtherDeductionFinancialManagement", "wealth_management"),
             ("furtherDeductionHandicap", "disability_costs"),
-            ("furtherDeductionFreeTextAmount", "party_donations"),
+            ("furtherDeductionFreeTextAmount", "other_form_deductions"),
             ("furtherDeductionNonparentalSuperVision", "childcare_costs"),
             ("employmentBothPartner", "two_earner"),
         ):
@@ -1059,6 +1066,9 @@ class Ech0119ExportService:
             _sub(deduction, "provision3aPartner1Effective", _num(actual_3a))
         if is_married and ded.get("pillar3a_spouse") is not None:
             _sub(deduction, "provision3aPartner2Effective", _num(ded["pillar3a_spouse"]))
+
+        if any(_find_ded(canton_ded_list, key) or _find_ded(federal_ded_list, key) for key in ("qualified_participation_deduction",)):
+            _sub(deduction, "furtherDeductionFreeText", "Weitere Abzüge inkl. Teilbesteuerung qualifizierter Beteiligungen (Formular 345)")
 
         # ── REVENUE CALCULATION (Page 3) ──────────────────────────────────────
         rev_calc = _sub(main_form, "revenueCalculation")
@@ -1241,6 +1251,15 @@ class Ech0119ExportService:
                 )
             if reported_withholding_tax > 0:
                 _sub(sec_list, "withholdingTax", f"{reported_withholding_tax:.2f}")
+
+        qualified_revenue = _num(inc.get("qualified_participations_income"))
+        if qualified_revenue:
+            qualified_annex = _sub(content, "qualifiedInvestmentsPrivate")
+            _sub(qualified_annex, "totalGrossRevenuePrivate", qualified_revenue)
+            qualified_c = _find_ded(canton_ded_list, "qualified_participation_deduction")
+            qualified_f = _find_ded(federal_ded_list, "qualified_participation_deduction")
+            if qualified_c is not None or qualified_f is not None:
+                _pair(_sub(qualified_annex, "deductionPartialTaxation"), qualified_c, qualified_f)
 
         # ── ANNEX: JOB EXPENSES FORM ──────────────────────────────────────────
         if job_expenses_c > 0 or job_expenses_f > 0:

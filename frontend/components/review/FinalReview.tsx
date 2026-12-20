@@ -704,6 +704,7 @@ export function FinalReview({
             {[
               [isGerman ? 'Kirchensteuer' : 'Church tax', Number(r.church_tax || 0)],
               [isGerman ? 'Personalsteuer' : 'Personal tax', Number(r.personal_tax || 0)],
+              [isGerman ? 'Separate Kapitalleistungssteuer' : 'Separate pension capital tax', Number(r.capital_tax_total || 0)],
               [isGerman ? 'Vermögenssteuer' : 'Wealth tax', Number(r.wealth_tax_canton || 0) + Number(r.wealth_tax_municipal || 0)],
             ].filter(([, amount]) => Number(amount) > 0).map(([label, amount]) => (
               <div key={label} className="flex justify-between py-1.5 border-b border-slate-100">
