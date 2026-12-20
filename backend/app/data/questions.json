@@ -356,6 +356,11 @@
           "value": "joint",
           "label": "Gemeinsam",
           "note": "mit dem anderen Elternteil"
+        },
+        {
+          "value": "other",
+          "label": "Anderer Elternteil allein",
+          "note": ""
         }
       ],
       "followup_fields": [],
@@ -378,7 +383,7 @@
     {
       "id": "alimony_received",
       "order": 8,
-      "title": "Bekommst du Unterhalt (Alimente) für die Kinder?",
+      "title": "Erhältst oder zahlst du Unterhalt für minderjährige Kinder?",
       "subtitle": "Vom anderen Elternteil. Erhaltene Kinderalimente sind steuerbares Einkommen.",
       "condition": "!married && children_count > 0",
       "deduction_key": null,
@@ -393,6 +398,11 @@
           "value": "no",
           "label": "Nein",
           "note": ""
+        },
+        {
+          "value": "paid",
+          "label": "Ich zahle Unterhalt",
+          "note": "Betrag eingeben"
         }
       ],
       "followup_fields": [
@@ -432,7 +442,7 @@
       "order": 9,
       "title": "Wo wohnen die Kinder?",
       "subtitle": "Wochenend- und Ferienbesuche zählen nicht als abwechselnd.",
-      "condition": "!married && children_count > 0 && custody_type == 'joint' && alimony_received_flag == 'no'",
+      "condition": "!married && children_count > 0",
       "deduction_key": null,
       "field_key": "child_residence",
       "options": [
@@ -445,6 +455,16 @@
           "value": "alt",
           "label": "Abwechselnd",
           "note": "etwa gleich viel bei beiden"
+        },
+        {
+          "value": "other",
+          "label": "Beim anderen Elternteil",
+          "note": ""
+        },
+        {
+          "value": "together",
+          "label": "Gemeinsamer Haushalt beider Eltern",
+          "note": ""
         }
       ],
       "followup_fields": [],
@@ -468,7 +488,7 @@
       "id": "higher_income",
       "order": 10,
       "title": "Wer von euch beiden verdient mehr?",
-      "subtitle": "Den günstigeren Elterntarif beim Bund bekommt nur ein Elternteil – bei abwechselnder Betreuung der mit dem höheren Einkommen.",
+      "subtitle": "Bei gleichmässiger Betreuung ist in der Regel das höhere Einkommen massgeblich. Bei gleich hohen finanziellen Beiträgen gilt bei alternierender Obhut der tiefere Verdienst.",
       "condition": "!married && children_count > 0 && custody_type == 'joint' && alimony_received_flag == 'no' && child_residence == 'alt'",
       "deduction_key": null,
       "field_key": "higher_earner",

@@ -211,6 +211,12 @@ export function TaxProfileViewer({
       toast({ title: isGerman ? 'Geburtsjahr der Kinder prüfen' : 'Check the children’s birth years', variant: 'destructive' });
       return;
     }
+    if (childEntries.some(child => taxYear - Number(child.birth_year || parseDateParts(child.date_of_birth).year || taxYear) >= 18 &&
+      (child.initial_education == null || (child.initial_education && child.main_support == null)))) {
+      toast({ title: isGerman ? 'Angaben zu volljährigen Kindern ergänzen' : 'Complete adult child details',
+        description: isGerman ? 'Bitte beantworte die Fragen zur Erstausbildung und zum Unterhalt.' : 'Answer the initial education and financial support questions.', variant: 'destructive' });
+      return;
+    }
     const personalData = dateSupplied
       ? { ...pData, date_of_birth: `${birthDate.year}-${birthDate.month.padStart(2, '0')}-${birthDate.day.padStart(2, '0')}` }
       : pData;
@@ -431,6 +437,33 @@ export function TaxProfileViewer({
                   <label className="grid gap-1">{isGerman ? 'Geburtsdatum' : 'Date of birth'}
                     <Input type="date" value={child.date_of_birth || ''} onChange={e=>updateChild('date_of_birth',e.target.value || null)} />
                   </label>
+                  <label className="grid gap-1">{isGerman ? 'Wohnort des Kindes' : 'Child residence'}
+                    <select className="rounded border p-2" value={child.residence || ''} onChange={e=>updateChild('residence',e.target.value || null)}>
+                      <option value="">{isGerman ? 'Wie in den Fragen angegeben' : 'As answered in questions'}</option>
+                      <option value="me">{isGerman ? 'In meinem Haushalt' : 'In my household'}</option>
+                      <option value="other">{isGerman ? 'Ausserhalb meines Haushalts' : 'Outside my household'}</option>
+                      <option value="alt">{isGerman ? 'Abwechselnd' : 'Alternating'}</option>
+                      <option value="together">{isGerman ? 'Gemeinsamer Haushalt beider Eltern' : 'Both parents in one household'}</option>
+                    </select>
+                  </label>
+                  {taxYear - Number(child.birth_year || parseDateParts(child.date_of_birth).year || taxYear) >= 18 && (
+                    <>
+                      <label className="grid gap-1">{isGerman ? 'Am Jahresende in beruflicher Erstausbildung?' : 'In initial education at year end?'}
+                        <select className="rounded border p-2" value={child.initial_education == null ? '' : String(child.initial_education)}
+                          onChange={e=>updateChild('initial_education',e.target.value===''?null:e.target.value==='true')}>
+                          <option value="">{isGerman?'Nicht angegeben':'Not provided'}</option>
+                          <option value="true">{isGerman?'Ja':'Yes'}</option><option value="false">{isGerman?'Nein':'No'}</option>
+                        </select>
+                      </label>
+                      <label className="grid gap-1">{isGerman ? 'Bestreitest du den Unterhalt zur Hauptsache (mindestens in Höhe des Kinderabzugs) und ist das Kind darauf angewiesen?' : 'Do you provide the main support (at least the child deduction amount), and does the child depend on this support?'}
+                        <select className="rounded border p-2" value={child.main_support == null ? '' : String(child.main_support)}
+                          onChange={e=>updateChild('main_support',e.target.value===''?null:e.target.value==='true')}>
+                          <option value="">{isGerman?'Nicht angegeben':'Not provided'}</option>
+                          <option value="true">{isGerman?'Ja':'Yes'}</option><option value="false">{isGerman?'Nein':'No'}</option>
+                        </select>
+                      </label>
+                    </>
+                  )}
                   <label className="grid gap-1">{isGerman ? 'Schule / Lehrfirma' : 'School / apprenticeship company'}
                     <Input value={child.school_or_company || ''} onChange={e=>updateChild('school_or_company',e.target.value)} />
                   </label>

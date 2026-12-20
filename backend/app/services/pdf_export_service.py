@@ -113,7 +113,7 @@ def get_filing_guide(tax_return, profile, calculation):
                      "form_label": "Ordentliche Beiträge an die Pensionskasse (2. Säule)",
                      "plain_label": "Beiträge im Steuerjahr", "source_label": "Steuerprofil",
                      "text": "Ja" if pension else "Nein", "text_en": "Yes" if pension else "No"})
-    if source and deductions.get("child_residence", personal.get("child_residence", "me")) != "other":
+    if source:
         for index, child in enumerate(personal.get("children") or []):
             if not isinstance(child, dict):
                 continue
@@ -123,9 +123,12 @@ def get_filing_guide(tax_return, profile, calculation):
             if child.get("alimony_other_person") is not None:
                 value += " · Unterhalt anderer Elternteil: " + ("Ja" if child["alimony_other_person"] else "Nein")
             if value:
+                outside = (child.get("residence") or deductions.get("child_residence") or personal.get("child_residence")) == "other"
+                label_de = "Kinder ausserhalb des Haushalts" if outside else "Kinder im Haushalt"
+                label_en = "Children outside household" if outside else "Children in household"
                 rows.append({"mapping_key": "personal.children_in_household", "page": 1, "number": f"child_{index + 1}", "ziffer": "Seite 1",
-                             "de": "Kinder im Haushalt", "en": "Children in household",
-                             "form_label": "Kinder im Haushalt", "plain_label": "Name und Geburtsdatum/-jahr",
+                             "de": label_de, "en": label_en,
+                             "form_label": label_de, "plain_label": "Name und Geburtsdatum/-jahr",
                              "source_label": "Steuerprofil", "text": value, "text_en": value})
     spouse_pension = _mapping(deductions.get("spouse_work")).get("has_pillar2")
     is_married = str(personal.get("civil_status") or personal.get("marital_status") or "").lower() in ("married", "verheiratet", "registered_partnership")
@@ -157,6 +160,10 @@ def get_filing_guide(tax_return, profile, calculation):
             if field["number"] == "101" and _mapping(getattr(profile, "deductions_data", None)).get("spouse_works") == "no":
                 continue
             value = get_reported_primary_salary(income) if field["number"] == "100" else _pick(income, *keys)
+            if adapted and field["number"] in ("160", "161"):
+                value = adapted.alimony_received if field["number"] == "160" else adapted.child_alimony_received
+                if not value:
+                    value = None
             values = {"amount": whole_franc(value)}
         elif field["source"] == "other_income":
             other = income.get("other_income_items") or income.get("other_income")
@@ -169,9 +176,13 @@ def get_filing_guide(tax_return, profile, calculation):
             values = {"amount": whole_franc(_pick(data, *keys))}
         elif field["source"] in ("child_deduction", "child_deduction_external"):
             external = deductions.get("child_residence", personal.get("child_residence")) == "other"
-            if external != (field["source"] == "child_deduction_external"):
-                continue
-            values = {level: whole_franc(_pick(data, *keys)) for level, data in deduction_levels.items()}
+            outside = field["source"] == "child_deduction_external"
+            amount_key = "external_amount" if outside else "home_amount"
+            values = {}
+            for level, data in deduction_levels.items():
+                child_item = next((item for item in details.get(f"{level}_deductions_list") or [] if item.get("code") == "child_deduction"), {})
+                amount = child_item.get(amount_key) if amount_key in child_item else (_pick(data, *keys) if external == outside else None)
+                values[level] = whole_franc(amount)
         elif field["source"] == "calculation":
             values = {"amount": whole_franc(_pick(breakdown, *keys))}
         elif field["source"] == "deduction_sum":

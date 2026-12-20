@@ -159,10 +159,12 @@ export function TaxQuestions({
 
   // 7–11. Children & Custody (ESTV KS 30) & Childcare
   const [custodyType, setCustodyType] = useState<string>(deductions.custody_type || personal.custody_type || '')
-  const [alimonyReceived, setAlimonyReceived] = useState<string>(deductions.alimony_received_flag || '')
-  const [alimonyAmount, setAlimonyAmount] = useState<number>(Number(income.alimony_received || 0))
+  const [alimonyReceived, setAlimonyReceived] = useState<string>(deductions.alimony_received_flag || (Number(deductions.kid_alimony_paid || 0) > 0 ? 'paid' : Number(income.child_alimony_received || 0) > 0 ? 'yes' : ''))
+  const [alimonyAmount, setAlimonyAmount] = useState<number>(Number(income.child_alimony_received ?? (deductions.alimony_received_flag === 'yes' ? income.alimony_received : 0) ?? 0))
+  const [alimonyPaid, setAlimonyPaid] = useState<number>(Number(deductions.kid_alimony_paid || 0))
+  const [equalChildSupport, setEqualChildSupport] = useState(Boolean(deductions.equal_child_support))
   const [alimonyFrom, setAlimonyFrom] = useState<string>(String(personal.alimony_received_from || ''))
-  const [childResidence, setChildResidence] = useState<string>(deductions.child_residence || '')
+  const [childResidence, setChildResidence] = useState<string>(deductions.child_residence || personal.child_residence || '')
   const [higherEarner, setHigherEarner] = useState<string>(deductions.higher_earner || '')
   const [childcareCosts, setChildcareCosts] = useState<number>(Number(deductions.childcare_costs || 0))
   const [childcareType, setChildcareType] = useState<string>(
@@ -371,13 +373,14 @@ export function TaxQuestions({
       if (!alimonyReceived) {
         return missingHint('q08_child_alimony_in', 'Bitte beantworte die Frage zu Kinderalimenten (Frage 8).', 'Please answer child alimony question (Question 8).')
       }
-      if (custodyType === 'joint' && alimonyReceived === 'no') {
-        if (!childResidence) {
-          return missingHint('q09_child_residence', 'Bitte gib an, wo die Kinder wohnen (Frage 9).', 'Please select child residence (Question 9).')
-        }
-        if (childResidence === 'alt' && !higherEarner) {
-          return missingHint('q10_higher_earner', 'Bitte wähle aus, wer mehr verdient (Frage 10).', 'Please select higher earner (Question 10).')
-        }
+      if ((alimonyReceived === 'yes' && alimonyAmount <= 0) || (alimonyReceived === 'paid' && alimonyPaid <= 0)) {
+        return isGerman ? 'Bitte gib die jährlichen Kinderalimente ein.' : 'Enter the annual child maintenance amount.'
+      }
+      if (!childResidence) {
+        return missingHint('q09_child_residence', 'Bitte gib an, wo die Kinder wohnen (Frage 9).', 'Please select child residence (Question 9).')
+      }
+      if (custodyType === 'joint' && alimonyReceived === 'no' && ['alt', 'together'].includes(childResidence) && !higherEarner) {
+        return missingHint('q10_higher_earner', 'Bitte wähle aus, wer mehr verdient (Frage 10).', 'Please select higher earner (Question 10).')
       }
     }
     if (numChildren > 0 && !childcareType) {
@@ -420,6 +423,8 @@ export function TaxQuestions({
     numChildren,
     custodyType,
     alimonyReceived,
+    alimonyAmount,
+    alimonyPaid,
     childResidence,
     higherEarner,
     childcareType,
@@ -464,6 +469,8 @@ export function TaxQuestions({
       } : {}),
       custody_type: custodyType,
       alimony_received_flag: alimonyReceived,
+      ...(alimonyReceived ? { kid_alimony_paid: alimonyReceived === 'paid' ? alimonyPaid : 0 } : {}),
+      equal_child_support: childResidence === 'alt' && equalChildSupport,
       child_residence: childResidence,
       higher_earner: higherEarner,
       childcare_costs: childcareType === 'external' ? childcareCosts : 0,
@@ -490,7 +497,8 @@ export function TaxQuestions({
 
     const updatedIncome = {
       ...income,
-      alimony_received: alimonyReceived === 'yes' ? alimonyAmount : 0,
+      ...(alimonyReceived ? { child_alimony_received: alimonyReceived === 'yes' ? alimonyAmount : 0 } : {}),
+      ...(deductions.alimony_received_flag === 'yes' && income.child_alimony_received == null ? { alimony_received: 0 } : {}),
       ...(isMarried && spouseWorks ? { employment_income_spouse: spouseWorks === 'yes' ? spouseSalary : 0 } : {}),
     }
 
@@ -1066,6 +1074,7 @@ export function TaxQuestions({
                 {[
                   { id: 'sole', labelDe: 'Ich allein', labelEn: 'Sole custody' },
                   { id: 'joint', labelDe: 'Gemeinsam mit anderem Elternteil', labelEn: 'Joint custody' },
+                  { id: 'other', labelDe: 'Anderer Elternteil allein', labelEn: 'Other parent only' },
                 ].map(o => (
                   <button
                     key={o.id}
@@ -1082,11 +1091,12 @@ export function TaxQuestions({
             </div>
 
             <div>
-              <p className="font-bold text-slate-800 mb-2">{isGerman ? (cardById('q08_child_alimony_in')?.title || 'Bekommst du Unterhalt (Alimente) für die Kinder?') : 'Do you receive child alimony?'}</p>
+              <p className="font-bold text-slate-800 mb-2">{isGerman ? (cardById('q08_child_alimony_in')?.title || 'Bekommst du Unterhalt (Alimente) für die Kinder?') : 'Child maintenance for minor children?'}</p>
               <div className="grid grid-cols-2 gap-3">
                 {[
                   { id: 'yes', labelDe: 'Ja', labelEn: 'Yes' },
                   { id: 'no', labelDe: 'Nein', labelEn: 'No' },
+                  { id: 'paid', labelDe: 'Ich zahle Unterhalt', labelEn: 'I pay maintenance' },
                 ].map(o => (
                   <button
                     key={o.id}
@@ -1117,15 +1127,22 @@ export function TaxQuestions({
                   />
                 </div>
               )}
+              {alimonyReceived === 'paid' && (
+                <label className="grid gap-1 mt-3">{isGerman ? 'Bezahlter Unterhalt bis einschliesslich Monat der Volljährigkeit (CHF)' : 'Maintenance paid through the month the child turns 18 (CHF)'}
+                  <Input type="number" min={0} step={1} value={alimonyPaid || ''} onChange={e => setAlimonyPaid(Number(e.target.value))} />
+                </label>
+              )}
             </div>
 
-            {custodyType === 'joint' && alimonyReceived === 'no' && (
+            {Boolean(custodyType) && (
               <div>
                 <p className="font-bold text-slate-800 mb-2">{isGerman ? (cardById('q09_child_residence')?.title || 'Wo wohnen die Kinder?') : 'Where do the children live?'}</p>
                 <div className="grid grid-cols-2 gap-3">
                   {[
                     { id: 'me', labelDe: 'Hauptsächlich bei mir', labelEn: 'Mainly with me' },
                     { id: 'alt', labelDe: 'Abwechselnd (ca. gleich viel)', labelEn: 'Alternating custody' },
+                    { id: 'other', labelDe: 'Beim anderen Elternteil', labelEn: 'With the other parent' },
+                    { id: 'together', labelDe: 'Gemeinsamer Haushalt beider Eltern', labelEn: 'Both parents in one household' },
                   ].map(o => (
                     <button
                       key={o.id}
@@ -1142,7 +1159,7 @@ export function TaxQuestions({
               </div>
             )}
 
-            {custodyType === 'joint' && alimonyReceived === 'no' && childResidence === 'alt' && (
+            {custodyType === 'joint' && alimonyReceived === 'no' && ['alt', 'together'].includes(childResidence) && (
               <div>
                 <p className="font-bold text-slate-800 mb-2">{isGerman ? (cardById('q10_higher_earner')?.title || 'Wer von euch beiden verdient mehr?') : 'Who earns more?'}</p>
                 <div className="grid grid-cols-2 gap-3">
@@ -1162,6 +1179,12 @@ export function TaxQuestions({
                     </button>
                   ))}
                 </div>
+                {childResidence === 'alt' && (
+                  <label className="flex items-center gap-2 mt-3">
+                    <input type="checkbox" checked={equalChildSupport} onChange={e => setEqualChildSupport(e.target.checked)} />
+                    {isGerman ? 'Wir leisten beide gleich hohe finanzielle Beiträge zum Kindesunterhalt.' : 'We both contribute equal financial amounts to child maintenance.'}
+                  </label>
+                )}
               </div>
             )}
           </CardContent>

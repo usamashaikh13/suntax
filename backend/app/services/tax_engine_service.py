@@ -306,9 +306,11 @@ class TaxProfile:
 
     # --- Custody & family flags (ESTV KS 30 / StG ZH § 35 Abs. 2bis) ---
     custody_type: str = "sole"                         # "sole" | "shared"
-    child_residence: str = "me"                        # "me" | "other"
+    child_residence: str = "me"                        # "me" | "other" | "alt" | "together"
     higher_earner: bool = True                         # parent claiming Verheiratetentarif / Elterntarif in shared custody
     children_in_education: int = 0
+    children_details: list[dict[str, Any]] = field(default_factory=list)
+    equal_child_support: bool = False
 
     # --- Addendum 1 Deductions & Rollout Fields ---
     pillar3a_catchup: Decimal = Decimal("0")           # Retroactive Pillar 3a catch-up (from 2026, max 7'258)
@@ -922,6 +924,9 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
     pk_pension = _val(income.get("pk_pension"))
     daily_allowances = _val(income.get("daily_allowances"))
     alimony_received = _val(income.get("alimony_received"))
+    child_alimony_received = _val(income.get("child_alimony_received"))
+    if "child_alimony_received" not in income and deductions.get("alimony_received_flag") == "yes":
+        child_alimony_received, alimony_received = alimony_received, _ZERO
     home_imputed_rent = _val(income.get("home_imputed_rent") or wealth.get("imputed_rental_value"))
     register = wealth.get("securities") or wealth.get("securities_positions") or securities or []
     position_rows = [row for row in register if isinstance(row, dict)] if isinstance(register, list) else []
@@ -1102,7 +1107,7 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
         other_ded_val = _val(raw_other_ded)
 
     raw_custody = str(deductions.get("custody_type") or personal.get("custody_type") or "sole").strip().lower()
-    custody_norm = "shared" if raw_custody in ("shared", "joint", "gemeinsam") else "sole"
+    custody_norm = "shared" if raw_custody in ("shared", "joint", "gemeinsam") else ("other" if raw_custody == "other" else "sole")
     raw_res = str(deductions.get("child_residence") or personal.get("child_residence") or "me").strip().lower()
     raw_he = deductions.get("higher_earner") if "higher_earner" in deductions else personal.get("higher_earner")
     if isinstance(raw_he, bool):
@@ -1161,7 +1166,7 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
         pk_pension=pk_pension,
         daily_allowances=daily_allowances,
         alimony_received=alimony_received,
-        child_alimony_received=_val(income.get("child_alimony_received")),
+        child_alimony_received=child_alimony_received,
         unemployment_income=_val(income.get("unemployment_income")),
         qualified_participations_income=_val(income.get("qualified_participations_income")),
         capital_payments=_val(income.get("capital_payments")),
@@ -1213,6 +1218,8 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
         higher_earner=higher_earner_flag,
         kid_alimony_paid=kid_alimony_flag_val,
         children_in_education=int(personal.get("children_in_education") or 0),
+        children_details=[child if isinstance(child, dict) else {} for child in children] if isinstance(children, list) else [],
+        equal_child_support=deductions.get("equal_child_support") is True,
         pillar3a_catchup=pillar3a_catchup,
         education_expenses=education_expenses,
         meal_type=meal_type,
@@ -1323,7 +1330,8 @@ class TaxCalculationEngine:
             MaritalStatus.MARRIED,
             MaritalStatus.REGISTERED_PARTNERSHIP,
         )
-        kid_factor, use_married_income_scale, use_elterntarif, _ = self._resolve_custody_flags(profile)
+        child_shares, use_married_income_scale, use_elterntarif, _ = self._resolve_custody_flags(profile)
+        child_factor = sum((share for share, _, _, _ in child_shares), _ZERO)
 
         # ===================================================================
         # STEP 1: TAXABLE INCOME
@@ -1417,7 +1425,7 @@ class TaxCalculationEngine:
         n_persons = 2 if is_married else 1
         wealth_social_ded = (
             rules.wealth_social_deduction_per_taxpayer * n_persons
-            + rules.wealth_social_deduction_per_child * profile.num_children
+            + rules.wealth_social_deduction_per_child * child_factor
         )
         if wealth_social_ded > _ZERO:
             _line(
@@ -1443,7 +1451,7 @@ class TaxCalculationEngine:
         elterntarif_count = 0
         if use_elterntarif:
             supp_count = profile.num_supported_persons if federal_dmap.get("support_deduction", _ZERO) > _ZERO else 0
-            elterntarif_count = profile.num_children + profile.children_in_education + supp_count
+            elterntarif_count = sum(1 for share, residence, _, _ in child_shares if share > _ZERO and residence != "other") + supp_count
 
         federal_tax = self._compute_federal_income_tax(
             federal_taxable_income,
@@ -1922,28 +1930,60 @@ class TaxCalculationEngine:
     # -----------------------------------------------------------------------
 
     @staticmethod
-    def _resolve_custody_flags(profile: TaxProfile) -> tuple[Decimal, bool, bool, Decimal]:
-        """
-        Resolve child deduction share, married/single-parent income scale eligibility,
-        federal Elterntarif eligibility, and deductible child alimony per ESTV KS 30 & StG ZH §§ 34/35 Abs. 2bis.
+    def _resolve_custody_flags(profile: TaxProfile) -> tuple[list[tuple[Decimal, str, bool, int]], bool, bool, Decimal]:
+        """Return each child's deduction share, residence, adulthood and age,
+        followed by cantonal/federal tariff eligibility and minor maintenance.
+
+        See Zürich Wegleitung 2025 Ziffer 24.1, ZStB 34.1 and ESTV KS 30.
+        Legacy count-only profiles retain the household custody answers.
         """
         is_married = profile.marital_status in (
-            MaritalStatus.MARRIED,
-            MaritalStatus.REGISTERED_PARTNERSHIP,
+            MaritalStatus.MARRIED, MaritalStatus.REGISTERED_PARTNERSHIP,
         )
-        has_children = profile.num_children > 0
-        if is_married:
-            return Decimal("1"), True, has_children, _ZERO
-        if not has_children:
-            return _ZERO, False, False, _ZERO
-
-        alimony_child_paid = profile.kid_alimony_paid > _ZERO
-        if alimony_child_paid or profile.child_residence == "other":
-            return _ZERO, False, False, profile.kid_alimony_paid
-        if profile.custody_type == "shared":
-            qualifies = bool(profile.higher_earner or profile.child_residence == "me")
-            return Decimal("0.5"), qualifies, qualifies, _ZERO
-        return Decimal("1"), True, True, _ZERO
+        shares = []
+        canton_tariff = is_married
+        federal_tariff = False
+        for index in range(profile.num_children):
+            child = profile.children_details[index] if index < len(profile.children_details) else {}
+            year = child.get("birth_year") or str(child.get("date_of_birth") or "")[:4]
+            age = profile.tax_year - int(year) if str(year).isdigit() else 0
+            adult = age >= 18
+            residence = child.get("residence") or profile.child_residence
+            if residence not in ("me", "alt", "other", "together"):
+                residence = "me"
+            share = _ZERO
+            canton_parent = federal_parent = False
+            if adult:
+                if (child.get("initial_education") is True and child.get("main_support") is True
+                    and not (age == 18 and profile.child_alimony_received > _ZERO)):
+                    share = Decimal("1")
+                    canton_parent = federal_parent = residence != "other"
+            elif is_married:
+                share = Decimal("1")
+                canton_parent = federal_parent = residence != "other"
+            elif profile.kid_alimony_paid > _ZERO or profile.custody_type == "other":
+                pass
+            elif profile.custody_type == "shared":
+                receiving = profile.child_alimony_received > _ZERO
+                share = Decimal("1") if receiving else Decimal("0.5")
+                if residence == "me":
+                    canton_parent = federal_parent = True
+                elif residence in ("alt", "together"):
+                    federal_parent = canton_parent = (
+                        not profile.higher_earner
+                        if residence == "alt" and profile.equal_child_support and not receiving
+                        else profile.higher_earner or receiving
+                    )
+            elif residence != "other":
+                share = Decimal("1")
+                canton_parent = federal_parent = True
+            shares.append((share, residence, adult, age))
+            canton_tariff = canton_tariff or canton_parent
+            federal_tariff = federal_tariff or federal_parent
+        # In the year the child turns 18, payments through the birthday
+        # month remain deductible; the form requests only that portion.
+        minor_maintenance = profile.kid_alimony_paid if any(age <= 18 for _, _, _, age in shares) and not is_married else _ZERO
+        return shares, canton_tariff, federal_tariff, minor_maintenance
 
     def _work_deductions(
         self, profile: TaxProfile, rules: TaxRuleSet, lvl: str
@@ -2097,7 +2137,8 @@ class TaxCalculationEngine:
         lim = rules.federal_deductions if lvl == "federal" else rules.cantonal_deductions
         items: list[dict[str, Any]] = []
         dmap: dict[str, Decimal] = {}
-        kid_factor, _, _, child_alimony = self._resolve_custody_flags(profile)
+        child_shares, _, _, child_alimony = self._resolve_custody_flags(profile)
+        child_factor = sum((share for share, _, _, _ in child_shares), _ZERO)
         main_items, main_work = self._work_deductions(profile, rules, lvl)
         items.extend(main_items)
         dmap.update(main_work)
@@ -2280,7 +2321,7 @@ class TaxCalculationEngine:
                 if is_married
                 else (lim.health_insurance_single_no_pension or lim.health_insurance_single)
             )
-        child_hi_bonus = _chf(lim.health_insurance_per_child * Decimal(str(profile.num_children)) * kid_factor)
+        child_hi_bonus = _chf(lim.health_insurance_per_child * child_factor)
         hi_cap = base_hi_cap + child_hi_bonus
         hi_ref = "DBG Art. 33 Abs. 1 lit. g" if lvl == "federal" else f"StG {rules.canton_code} § 31 Abs. 1 lit. g"
         hi_amt = _chf(min(profile.health_insurance_premium_paid, hi_cap))
@@ -2313,13 +2354,15 @@ class TaxCalculationEngine:
         })
         dmap["interest_expenses"] = debt_amt
 
-        # 7. Childcare costs (only when eligible child deduction factor > 0)
+        # 7. Eligible care in the household, split the cap in shared households.
         care_cap_per_child = lim.childcare_max
-        if profile.num_children > 0 and profile.childcare_costs > _ZERO and kid_factor > _ZERO:
-            care_cap = care_cap_per_child * Decimal(str(profile.num_children))
-            care_amt = _chf(min(profile.childcare_costs, care_cap))
-        else:
-            care_amt = _ZERO
+        care_share = sum(
+            (Decimal("0.5") if residence in ("alt", "together") and not is_married else Decimal("1")
+             for share, residence, adult, age in child_shares
+             if share > _ZERO and residence != "other" and not adult and age <= 14),
+            _ZERO,
+        )
+        care_amt = _chf(min(profile.childcare_costs, care_cap_per_child * care_share))
         items.append({
             "code": "childcare_costs",
             "label": "Drittbetreuungskosten für Kinder",
@@ -2426,21 +2469,21 @@ class TaxCalculationEngine:
         dmap["donations"] = don_amt
 
         # 12. Social deductions: Child deduction & Support deduction (§ 34 StG / Art. 35 DBG)
-        if profile.num_children > 0 and kid_factor > _ZERO:
-            per_child = lim.child_deduction_per_child
-            child_amt = _chf(per_child * Decimal(str(profile.num_children)) * kid_factor)
-        else:
-            per_child = lim.child_deduction_per_child
-            child_amt = _ZERO
+        per_child = lim.child_deduction_per_child
+        home_amount = _chf(per_child * sum((share for share, residence, _, _ in child_shares if residence != "other"), _ZERO))
+        external_amount = _chf(per_child * sum((share for share, residence, _, _ in child_shares if residence == "other"), _ZERO))
+        child_amt = home_amount + external_amount
         items.append({
             "code": "child_deduction",
             "label": f"Kinderabzug ({profile.num_children} Kind(er))",
             "amount": child_amt,
+            "home_amount": home_amount,
+            "external_amount": external_amount,
             "level": lvl,
-            "form_field": "16.1",
+            "form_field": "24.1",
             "rule_type": "flat",
             "source_ref": "DBG Art. 35 Abs. 1 lit. a" if lvl == "federal" else f"StG {rules.canton_code} § 34 Abs. 1 lit. a",
-            "explanation": f"CHF {per_child:,.0f} pro Kind (Anteil {kid_factor * 100:.0f}%)",
+            "explanation": f"CHF {per_child:,.0f} pro Kind (Anzahl gewichteter Ansprüche: {child_factor:g})",
         })
         dmap["child_deduction"] = child_amt
 

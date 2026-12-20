@@ -847,10 +847,11 @@ class Ech0119ExportService:
             if _num(inc["qualified_participations_income"]) > sec_income:
                 raise ValueError("Qualifizierte Beteiligungserträge dürfen den gesamten Wertschriftenertrag nicht übersteigen.")
             _sub(revenue, form_element("income.qualified_participations", "mainForm/revenue", "securitiesRevenueQualified"), _num(inc["qualified_participations_income"]))
-        if _num(inc.get("alimony_received")):
-            _sub(revenue, form_element("income.alimony_partner", "mainForm/revenue", "restRevenueAlimony"), _num(inc.get("alimony_received")))
-        if _num(inc.get("child_alimony_received")):
-            _sub(revenue, form_element("income.alimony_children", "mainForm/revenue", "restRevenueAlimonyChild"), _num(inc["child_alimony_received"]))
+        adapted = _adapt_profile(profile, tax_return=tax_return)
+        if adapted.alimony_received:
+            _sub(revenue, form_element("income.alimony_partner", "mainForm/revenue", "restRevenueAlimony"), _num(adapted.alimony_received))
+        if adapted.child_alimony_received:
+            _sub(revenue, form_element("income.alimony_children", "mainForm/revenue", "restRevenueAlimonyChild"), _num(adapted.child_alimony_received))
         other_items = inc.get("other_income_items") or inc.get("other_income")
         other_value = sum(_num(item.get("amount")) for item in other_items if isinstance(item, dict)) if isinstance(other_items, list) else _num(other_items)
         if other_value:
@@ -859,7 +860,7 @@ class Ech0119ExportService:
                 if descriptions:
                     _sub(revenue, form_element("income.other", "mainForm/revenue", "restRevenueFreeText"), descriptions)
             _sub(revenue, form_element("income.other", "mainForm/revenue", "restRevenueFreeTextAmount", 1), other_value)
-        other_inc = _num(inc.get("alimony_received") or 0) + _num(inc.get("self_employment_income") or 0) + _num(inc.get("pension_income") or 0)
+        other_inc = _num(adapted.alimony_received) + _num(adapted.child_alimony_received) + _num(inc.get("self_employment_income") or 0) + _num(inc.get("pension_income") or 0)
         reported_total = _first_reported(results.get("gross_income"), details.get("gross_income"))
         tot_rev_c = Decimal(str(reported_total)) if reported_total is not None else salary_p1 + salary_p2 + sec_income + other_inc
         tot_rev_f = tot_rev_c
@@ -1095,10 +1096,14 @@ class Ech0119ExportService:
         adjusted_c = net_c - (_find_ded(canton_ded_list, "medical_expenses") or 0) - donations_c
         adjusted_f = net_f - (_find_ded(federal_ded_list, "medical_expenses") or 0) - donations_f
         _pair(_sub(rev_calc, form_element("income.net_pure", "mainForm/revenueCalculation", "adjustedNetIncome")), adjusted_c, adjusted_f)
-        # Explicitly separate supported social deductions. Household allocation
-        # requires child-specific custody information; do not guess it.
         child_is_external = ded.get("child_residence", pd.get("child_residence", "me")) == "other"
-        emit_deduction(rev_calc, "socialDeductionExternalChild" if child_is_external else "socialDeductionHomeChild", "child_deduction")
+        for outside, tag, key in ((False, "socialDeductionHomeChild", "home_amount"), (True, "socialDeductionExternalChild", "external_amount")):
+            amounts = []
+            for d_list in (canton_ded_list, federal_ded_list):
+                item = next((entry for entry in d_list or [] if entry.get("code") == "child_deduction"), {})
+                amounts.append(_num(item[key]) if key in item else (_find_ded(d_list, "child_deduction") or 0 if child_is_external == outside else 0))
+            if any(amounts):
+                _pair(_sub(rev_calc, tag), *amounts)
         emit_deduction(rev_calc, form_element("deduction.supported_persons", "mainForm/revenueCalculation", "socialDeductionSupportedPerson"), "support_deduction")
         emit_deduction(rev_calc, "socialDeductionPartner", "married_deduction")
         _pair(_sub(rev_calc, form_element("income.taxable", "mainForm/revenueCalculation", "totalAmountFiscalRevenue")),

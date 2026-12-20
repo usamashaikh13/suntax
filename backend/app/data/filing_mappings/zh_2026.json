@@ -479,7 +479,7 @@
         "path": "mainForm/revenueCalculation/socialDeductionHomeChild | socialDeductionExternalChild",
         "type": "taxAmountType"
       },
-      "form_label": "Abzug für Kinder in Ihrem Haushalt / ausserhalb Ihres Haushaltes",
+      "form_label": "Abzug für Kinder ausserhalb Ihres Haushaltes",
       "plain_label": "Abzug für deine Kinder"
     },
     {
@@ -1320,9 +1320,9 @@
       "number": "372",
       "ziffer": "24.1",
       "page": 3,
-      "de": "Abzug für Kinder in Ihrem Haushalt / ausserhalb Ihres Haushaltes",
+      "de": "Abzug für Kinder ausserhalb Ihres Haushaltes",
       "en": "Child deduction, outside household",
-      "form_label": "Abzug für Kinder in Ihrem Haushalt / ausserhalb Ihres Haushaltes",
+      "form_label": "Abzug für Kinder ausserhalb Ihres Haushaltes",
       "plain_label": "Abzug für deine Kinder",
       "source": "child_deduction_external",
       "keys": [
