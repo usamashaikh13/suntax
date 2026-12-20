@@ -119,7 +119,7 @@ def get_filing_guide(tax_return, profile, calculation):
                 continue
             name = child.get("name") or " ".join(str(child.get(k) or "") for k in ("first_name", "last_name")).strip()
             birth = child.get("date_of_birth") or child.get("birth_year")
-            value = " · ".join(str(v) for v in (name, birth, child.get("school_or_company"), child.get("education_end")) if v)
+            value = " · ".join(str(v) for v in (name, birth, child.get("address"), child.get("school_or_company"), child.get("education_end")) if v)
             if child.get("alimony_other_person") is not None:
                 value += " · Unterhalt anderer Elternteil: " + ("Ja" if child["alimony_other_person"] else "Nein")
             if value:

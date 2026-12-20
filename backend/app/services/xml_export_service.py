@@ -761,6 +761,11 @@ class Ech0119ExportService:
             elif year.isdigit() and 1900 <= int(year) <= tax_year:
                 _sub_ns(_sub_ns(identity, NS_0044, "dateOfBirth"), NS_0044, "year", year)
 
+            if child.get("address"):
+                address = _sub(child_element, "addressInformation")
+                postal = _sub_ns(address, NS_0046, "postalAddress")
+                info = _sub_ns(postal, NS_0010, "addressInformation")
+                _sub_ns(info, NS_0010, "addressLine1", child["address"])
             residence = child.get("residence") or ded.get("child_residence", pd.get("child_residence"))
             if residence is not None:
                 _sub(child_element, "homeOrExternal", "true" if residence == "other" else "false")

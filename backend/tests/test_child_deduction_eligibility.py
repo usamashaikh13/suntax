@@ -73,6 +73,10 @@ def verify(year, profile, home, external, tariff, paid=0):
     assert valid, errors
     ns = {"e": "http://www.ech.ch/xmlns/eCH-0119/4"}
     root = ET.fromstring(xml)
+    for child in profile.personal_data["children"]:
+        if child.get("address"):
+            assert child["address"] in xml
+            assert any(child["address"] in row.get("text", "") for row in rows.values())
     for number, element, factor in (("370", "socialDeductionHomeChild", home), ("372", "socialDeductionExternalChild", external)):
         pair = root.find(".//e:" + element, ns)
         if not factor:
@@ -110,7 +114,7 @@ def test_adult_first_education(year, education, support, residence, home, extern
 @pytest.mark.parametrize("year", [2025, 2026])
 def test_household_and_external_children_transfer_separately(year):
     children = [{"name": "Kind Eins", "birth_year": 2015, "residence": "me"},
-                {"name": "Kind Zwei", "birth_year": 2013, "residence": "other"}]
+                {"name": "Kind Zwei", "birth_year": 2013, "residence": "other", "address": "Teststrasse 2, 8400 Winterthur"}]
     profile = build_profile(year, "single", "joint", "me", True, False, 0, 0, children)
     verify(year, profile, .5, .5, True)
 

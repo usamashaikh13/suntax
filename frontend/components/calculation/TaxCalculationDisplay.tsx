@@ -461,9 +461,9 @@ export function TaxCalculationDisplay({
                 {deductionRows.map(({ code, canton, federal }: any) => (
                   <tr key={code}>
                     <td className="py-2 px-4 font-medium text-slate-900">
-                      {!isGerman && code === 'married_deduction' ? 'Married-couple deduction' : (canton ?? federal).label}
+                      {!isGerman && code === 'married_deduction' ? 'Married-couple deduction' : !isGerman && code === 'child_deduction' ? 'Child deduction' : !isGerman && code === 'alimony_children_paid' ? 'Minor child maintenance paid' : (canton ?? federal).label}
                     </td>
-                    <td className="py-2 px-3 text-slate-500 text-[11px]">{(canton ?? federal).explanation || (canton ?? federal).source_ref || '–'}</td>
+                    <td className="py-2 px-3 text-slate-500 text-[11px]">{!isGerman && code === 'child_deduction' ? 'Eligibility and custody share' : (canton ?? federal).explanation || (canton ?? federal).source_ref || '–'}</td>
                     <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {Number(canton?.amount || 0).toLocaleString('de-CH')}</td>
                     <td className="py-2 px-4 text-right font-mono text-emerald-700">− CHF {Number(federal?.amount || 0).toLocaleString('de-CH')}</td>
                   </tr>

@@ -24,6 +24,10 @@ class ChildData(BaseModel):
     birth_year: Optional[int] = Field(default=None, ge=1900, le=datetime.now().year)
     date_of_birth: Optional[str] = None  # ISO date string
     custody: Optional[str] = None  # joint | full | none
+    residence: Optional[Literal["me", "other", "alt", "together"]] = None
+    address: Optional[str] = None
+    initial_education: Optional[bool] = None
+    main_support: Optional[bool] = None
     school_or_company: Optional[str] = None
     education_end: Optional[str] = None
     alimony_other_person: Optional[bool] = None

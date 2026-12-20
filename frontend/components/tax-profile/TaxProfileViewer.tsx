@@ -446,6 +446,11 @@ export function TaxProfileViewer({
                       <option value="together">{isGerman ? 'Gemeinsamer Haushalt beider Eltern' : 'Both parents in one household'}</option>
                     </select>
                   </label>
+                  {(child.residence || dedData.child_residence || pData.child_residence) === 'other' && (
+                    <label className="grid gap-1">{isGerman ? 'Adresse des Kindes ausserhalb des Haushalts' : 'Address of child outside the household'}
+                      <Input value={child.address || ''} onChange={e=>updateChild('address',e.target.value)} />
+                    </label>
+                  )}
                   {taxYear - Number(child.birth_year || parseDateParts(child.date_of_birth).year || taxYear) >= 18 && (
                     <>
                       <label className="grid gap-1">{isGerman ? 'Am Jahresende in beruflicher Erstausbildung?' : 'In initial education at year end?'}
