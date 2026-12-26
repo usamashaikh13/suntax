@@ -8,6 +8,7 @@ Verifies:
   - Regulatory warnings present (home_office_room, no_receipt, private_costs)
   - English and German language localization
 """
+import re
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -96,10 +97,14 @@ async def test_tax_tips_api_endpoint(
     db_session.add(prof)
     await db_session.commit()
 
+    for _ in range(2):
+        assert (await auth_client.post(f"/api/v1/tax-returns/{tr.id}/calculate")).status_code == 200
     resp = await auth_client.get(f"/api/v1/tax-returns/{tr.id}/tax-tips?lang=de")
     assert resp.status_code == 200
     data = resp.json()
     assert "tips" in data
     assert "warnings" in data
     assert len(data["tips"]) <= 3
+    for tip in data["tips"]:
+        assert not re.search(r"\d,\d{3}", tip["saving_display"] + tip["text"])
     assert not any(t.get("verify_before_release") for t in data["tips"])

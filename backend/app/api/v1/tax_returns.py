@@ -1491,8 +1491,12 @@ async def get_tax_tips_for_return(
     tax_return = await _get_owned_tax_return(tax_return_id, current_user, db)
     p_res = await db.execute(select(TaxProfile).where(TaxProfile.tax_return_id == str(tax_return.id)))
     profile = p_res.scalar_one_or_none()
-    c_res = await db.execute(select(TaxCalculation).where(TaxCalculation.tax_return_id == str(tax_return.id)))
-    calculation = c_res.scalar_one_or_none()
+    calculation = await db.scalar(
+        select(TaxCalculation).where(TaxCalculation.tax_return_id == str(tax_return.id))
+        .order_by(TaxCalculation.calculated_at.desc()).limit(1)
+    )
+    if calculation and calculation.status == "stale":
+        calculation = None
     return tax_tips_service.get_tips_for_tax_return(
         tax_return=tax_return,
         profile=profile,
