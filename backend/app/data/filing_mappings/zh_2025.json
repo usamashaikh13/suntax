@@ -1007,7 +1007,8 @@
         "meal_deduction_shift_spouse",
         "meal_deduction_canteen_spouse",
         "meal_deduction_full_spouse",
-        "work_expenses_flat_spouse"
+        "work_expenses_flat_spouse",
+        "side_job_expenses_spouse"
       ],
       "mapping_key": "deduction.professional_expenses",
       "ziffer": "11.2",

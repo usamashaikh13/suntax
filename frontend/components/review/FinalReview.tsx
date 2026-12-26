@@ -137,6 +137,7 @@ export function FinalReview({
   const [paymentProcessing, setPaymentProcessing] = useState(false);
   const [checkingPayment, setCheckingPayment] = useState(false);
   const [activeGateway, setActiveGateway] = useState<{ gateway_id: string; checkout_url: string; provider: string } | null>(null);
+  const [sandboxAvailable, setSandboxAvailable] = useState(false);
   const [isPaid, setIsPaid] = useState<boolean>(taxReturn.payment_status === 'paid');
 
   // Partner 2 confirmation states (Art. 113 DBG)
@@ -158,7 +159,10 @@ export function FinalReview({
     api.auth.getMe().then(setCurrentUser).catch(() => {});
     // Check payment status from backend
     api.taxReturns.getPaymentStatus(taxReturn.id)
-      .then(res => setIsPaid(res.is_paid))
+      .then(res => {
+        setIsPaid(res.is_paid);
+        setSandboxAvailable(res.sandbox_available);
+      })
       .catch(() => {});
 
     // Check Partner 2 status
@@ -428,8 +432,8 @@ export function FinalReview({
       toast({
         title: isGerman ? 'Zahlung erfolgreich verifiziert!' : 'Payment successfully verified!',
         description: isGerman
-          ? 'Die Pauschale von CHF 39.00 wurde im Testmodus verbucht. Du kannst deine Steuererklärung nun definitiv bestätigen und einreichen.'
-          : 'The flat fee of CHF 39.00 has been recorded in test mode. You can now finalize and submit your tax return.',
+          ? 'Die Testzahlung wurde verbucht. Du kannst jetzt PDF, XML und ZIP herunterladen.'
+          : 'The test payment was recorded. You can now download the PDF, XML and ZIP.',
       });
       onConfirm?.();
     } catch (err: any) {
@@ -867,7 +871,7 @@ export function FinalReview({
                             onChange={event => setCompletedGuideFields(previous => event.target.checked
                               ? [...previous, row.number] : previous.filter(number => number !== row.number))} />
                           <span>
-                            <strong>Ziffer {row.ziffer || row.number} · {isGerman ? row.form_label || row.de : row.en}</strong>
+                            <strong>{row.ziffer?.startsWith("Seite ") ? "" : "Ziffer "}{row.ziffer || row.number} · {isGerman ? row.form_label || row.de : row.en}</strong>
                             {isGerman && row.plain_label && <small className="block text-slate-500">{row.plain_label} · Quelle: {row.source_label}</small>}
                           </span>
                         </label>
@@ -942,6 +946,11 @@ export function FinalReview({
               {isGerman ? 'e-Tax Dossier (.zip mit Belegen)' : 'e-Tax Dossier (.zip with attachments)'}
             </Button>
           </div>
+          {!isPaid && sandboxAvailable && cantonAvailable && (
+            <Button type="button" variant="outline" disabled={checkingPayment} onClick={handleSimulateSandboxPayment}>
+              {isGerman ? 'Test-Zahlung simulieren – ohne echte Belastung' : 'Simulate test payment – no real charge'}
+            </Button>
+          )}
           {!isPaid && (
             <p className="text-[11px] text-slate-500">
               {isGerman ? 'PDF, XML und ZIP werden nach bestätigter Zahlung freigeschaltet.' : 'PDF, XML, and ZIP downloads unlock after payment is confirmed.'}

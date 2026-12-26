@@ -253,7 +253,7 @@ export function LiveTaxCounter({
                 <span className="text-slate-600 text-[11px] leading-tight block">
                   {isGerman
                     ? 'Einzahlungen bis CHF 7’258 (2025/2026) können vollumfänglich von Einkommen abgezogen werden.'
-                    : 'Contributions up to CHF 7,258 (2025/2026) can be fully deducted from taxable income.'}
+                    : 'Contributions up to CHF 7’258 (2025/2026) can be fully deducted from taxable income.'}
                 </span>
               </div>
 

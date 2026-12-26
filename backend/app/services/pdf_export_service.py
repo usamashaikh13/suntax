@@ -92,7 +92,7 @@ def get_filing_guide(tax_return, profile, calculation):
         excluded = sum((_number(data.get(key)) or Decimal(0)) for key in ("medical_expenses", "donations", "child_deduction", "support_deduction", "married_deduction"))
         regular = total - excluded
         net = gross - regular
-        adjusted = net - (_number(data.get("medical_expenses")) or Decimal(0)) - (_number(data.get("donations")) or Decimal(0))
+        adjusted = whole_franc(net) - (whole_franc(data.get("medical_expenses")) or 0) - (whole_franc(data.get("donations")) or 0)
         taxable = _pick(details, "canton_taxable_income", "cantonal_taxable_income", "taxable_income") if level == "canton" else details.get("federal_taxable_income")
         stages[level] = {"regular": regular, "net": net, "adjusted": adjusted, "taxable": taxable}
     assets = {
@@ -265,7 +265,7 @@ def _render_filing_guide(tax_return, profile, calculation, lang, documents, guid
             if row["page"] != page:
                 continue
             label = row["form_label"] if de else row["en"]
-            lines = [Paragraph(f"[ ] <b>{escape('Ziffer ' + row['ziffer'] + ' · ' + label)}</b>", body)]
+            lines = [Paragraph(f"[ ] <b>{escape(('' if row['ziffer'].startswith('Seite ') else 'Ziffer ') + row['ziffer'] + ' · ' + label)}</b>", body)]
             if row.get("text"):
                 lines.append(p(row["text"] if de else row.get("text_en", row["text"]), amount_style))
             for field, name in (("amount", ""), ("canton", t("Staatssteuer: ", "Cantonal: ")), ("federal", t("Bundessteuer: ", "Federal: "))):
@@ -471,7 +471,7 @@ def generate_tax_return_pdf(tax_return: Any, profile: Any, calculation: Any, lan
             if item["page"] != page:
                 continue
             title = item["form_label"] if is_de else item[locale]
-            story.append(Paragraph(f"[ ] <b>{escape('Ziffer ' + item['ziffer'] + ' · ' + title)}</b>", styles["body"]))
+            story.append(Paragraph(f"[ ] <b>{escape(('' if item['ziffer'].startswith('Seite ') else 'Ziffer ') + item['ziffer'] + ' · ' + title)}</b>", styles["body"]))
             amounts = "   ".join(
                 f"{label}{item[key]}" for key, label in (
                     ("amount", ""), ("canton", t("Kanton: ", "Canton: ")),

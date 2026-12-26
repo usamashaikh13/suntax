@@ -98,6 +98,7 @@ class OtherIncomeItem(BaseModel):
 class IncomeData(BaseModel):
     model_config = ConfigDict(extra="allow")
 
+    net_salary: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
     employment_income: Optional[float] = None
     employment_income_spouse: Optional[float] = None
     self_employment_income: Optional[float] = None
@@ -112,6 +113,11 @@ class IncomeData(BaseModel):
     qualified_participations_income: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
     capital_payments: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
     other_income: List[OtherIncomeItem] = Field(default_factory=list)
+
+    @field_validator("net_salary", "employment_income", "employment_income_spouse", "pension_income", "alimony_received", "child_alimony_received", "unemployment_income", "qualified_participations_income", "capital_payments")
+    @classmethod
+    def whole_income(cls, value: Optional[float]) -> Optional[float]:
+        return float(Decimal(str(value)).to_integral_value(rounding=ROUND_DOWN)) if value is not None else None
 
 
 class BankAccount(BaseModel):
@@ -182,7 +188,7 @@ class SpouseWorkData(BaseModel):
     commute_km_one_way: float = Field(default=0, ge=0)
     car_reason: Literal["", "noov", "time", "employer", "health"] = ""
     working_days: int = Field(default=240, ge=0, le=240)
-    holidays: int = Field(default=0, ge=0, le=240)
+    holidays: int = Field(default=25, ge=0, le=240)
     home_office_days: int = Field(default=0, ge=0, le=240)
     meal_type: Literal["none", "out", "cheap", "shift_meals"] = "none"
     meal_shift_days: int = Field(default=0, ge=0, le=366)
@@ -211,7 +217,7 @@ class DeductionsData(BaseModel):
     debt_interest: Optional[float] = None
     other_deductions: List[OtherDeduction] = Field(default_factory=list)
 
-    @field_validator("medical_expenses", "donations")
+    @field_validator("medical_expenses", "donations", "health_insurance_premiums", "pillar3a_contributions", "pillar3a_spouse", "debt_interest", "travel_expenses", "meal_expenses", "professional_expenses")
     @classmethod
     def truncate_to_whole_francs(cls, value: Optional[float]) -> Optional[float]:
         return float(Decimal(str(value)).to_integral_value(rounding=ROUND_DOWN)) if value is not None else None

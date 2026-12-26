@@ -158,7 +158,7 @@ export function TaxCalculationDisplay({
   const spouseSalary = isMarried && dedData.spouse_works !== 'no'
     ? Number(incData.employment_income_spouse ?? incData.spouse_employment_income ?? incData.salary_p2 ?? 0)
     : 0
-  const sideIncome = Number(incData.self_employment_income || incData.side_job_income || 0)
+  const sideIncome = Number(incData.side_job_income || 0)
   const secIncome = Number((r.breakdown || calculation.breakdown || []).find((line: { rule_key: string }) => line.rule_key === 'asset_yield')?.amount ?? (Number(incData.dividends || 0) + Number(incData.bank_interest || 0)))
   const totalIncome = Number(r.gross_income ?? (grossSalary + spouseSalary + sideIncome + secIncome))
 
@@ -399,6 +399,7 @@ export function TaxCalculationDisplay({
                     {isGerman ? '1. Einkünfte' : '1. Income'}
                   </td>
                 </tr>
+                {grossSalary > 0 && (
                 <tr>
                   <td className="py-2 px-4 font-medium text-slate-900">
                     {isGerman ? 'Haupterwerb (Lohn)' : 'Primary Employment (Salary)'}
@@ -410,29 +411,52 @@ export function TaxCalculationDisplay({
                         ? (isGerman ? 'Lohnausweis' : 'Salary certificate')
                         : (isGerman ? 'Steuerprofil' : 'Tax profile')}
                   </td>
-                  <td className="py-2 px-4 text-right font-mono font-semibold">CHF {grossSalary.toLocaleString('de-CH')}</td>
-                  <td className="py-2 px-4 text-right font-mono font-semibold">CHF {grossSalary.toLocaleString('de-CH')}</td>
+                  <td className="py-2 px-4 text-right font-mono font-semibold">CHF {Math.trunc(grossSalary).toLocaleString('de-CH')}</td>
+                  <td className="py-2 px-4 text-right font-mono font-semibold">CHF {Math.trunc(grossSalary).toLocaleString('de-CH')}</td>
                 </tr>
+                )}
                 {spouseSalary > 0 && (
                   <tr>
                     <td className="py-2 px-4 font-medium text-slate-900">{isGerman ? 'Nettolohn Person 2' : 'Partner 2 net salary'}</td>
                     <td className="py-2 px-3 text-slate-500">{isGerman ? 'Steuerprofil' : 'Tax profile'}</td>
-                    <td className="py-2 px-4 text-right font-mono">CHF {spouseSalary.toLocaleString('de-CH')}</td>
-                    <td className="py-2 px-4 text-right font-mono">CHF {spouseSalary.toLocaleString('de-CH')}</td>
+                    <td className="py-2 px-4 text-right font-mono">CHF {Math.trunc(spouseSalary).toLocaleString('de-CH')}</td>
+                    <td className="py-2 px-4 text-right font-mono">CHF {Math.trunc(spouseSalary).toLocaleString('de-CH')}</td>
                   </tr>
                 )}
-                {sideIncome > 0 && (
-                  <tr>
-                    <td className="py-2 px-4 font-medium text-slate-900">
-                      {isGerman ? 'Nebenerwerb' : 'Secondary Income'}
-                    </td>
-                    <td className="py-2 px-3 text-slate-500">
-                      {isGerman ? 'deine Angabe' : 'user entry'}
-                    </td>
-                    <td className="py-2 px-4 text-right font-mono">CHF {sideIncome.toLocaleString('de-CH')}</td>
-                    <td className="py-2 px-4 text-right font-mono">CHF {sideIncome.toLocaleString('de-CH')}</td>
-                  </tr>
-                )}
+                {[
+                  [sideIncome, 'Nebenerwerb', 'Secondary employment'],
+                  [incData.self_employment_income, 'Selbständige Erwerbstätigkeit', 'Self-employment'],
+                  [incData.ahv_pension || incData.pension_income, 'AHV- / IV-Rente', 'OASI / DI pension'],
+                  [incData.pk_pension, 'Pensionskassenrente', 'Occupational pension'],
+                  [incData.other_pension_2, 'Weitere Rente', 'Other pension'],
+                  [incData.daily_allowances, 'Taggelder', 'Daily allowances'],
+                  [incData.unemployment_income, 'Arbeitslosenentschädigung', 'Unemployment benefits'],
+                  [incData.alimony_received, 'Ehegattenunterhalt', 'Spousal maintenance'],
+                  [incData.child_alimony_received, 'Kinderalimente', 'Child maintenance'],
+                  [incData.rental_income, 'Mieteinnahmen', 'Rental income'],
+                  [incData.home_imputed_rent || profile?.wealth_data?.imputed_rental_value, 'Eigenmietwert', 'Imputed rental value'],
+                  ...(isMarried ? [
+                    [incData.side_job_income_spouse, 'Nebenerwerb Person 2', 'Secondary employment, partner 2'],
+                    [incData.ahv_pension_spouse, 'AHV- / IV-Rente Person 2', 'OASI / DI pension, partner 2'],
+                    [incData.pk_pension_spouse, 'Pensionskassenrente Person 2', 'Occupational pension, partner 2'],
+                    [incData.other_pension_2_spouse, 'Weitere Rente Person 2', 'Other pension, partner 2'],
+                    [incData.daily_allowances_spouse, 'Taggelder Person 2', 'Daily allowances, partner 2'],
+                    [incData.unemployment_income_spouse, 'Arbeitslosenentschädigung Person 2', 'Unemployment benefits, partner 2'],
+                  ] : []),
+                  ...(Array.isArray(incData.other_income_items || incData.other_income)
+                    ? (incData.other_income_items || incData.other_income).map((item: { amount: number; description: string }) => [item.amount, item.description || 'Weitere Einkünfte', item.description || 'Other income'])
+                    : [[incData.other_income, 'Weitere Einkünfte', 'Other income']]),
+                ].map(([value, de, en], index) => {
+                  const amount = Math.trunc(Number(value || 0))
+                  return amount > 0 ? (
+                    <tr key={index}>
+                      <td className="py-2 px-4 font-medium text-slate-900">{isGerman ? de : en}</td>
+                      <td className="py-2 px-3 text-slate-500">{isGerman ? 'Steuerprofil' : 'Tax profile'}</td>
+                      <td className="py-2 px-4 text-right font-mono">CHF {amount.toLocaleString('de-CH')}</td>
+                      <td className="py-2 px-4 text-right font-mono">CHF {amount.toLocaleString('de-CH')}</td>
+                    </tr>
+                  ) : null
+                })}
                 {secIncome > 0 && (
                   <tr>
                     <td className="py-2 px-4 font-medium text-slate-900">

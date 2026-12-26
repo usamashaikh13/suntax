@@ -14,7 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
-import { Document as TaxDocument, DOCUMENT_CATEGORIES } from '@/types';
+import { Document as TaxDocument, DOCUMENT_CATEGORIES, TaxReturn } from '@/types';
 import {
   Check,
   X,
@@ -238,6 +238,32 @@ export function DocumentReviewModal({
   }, [doc, isOpen, isGerman]);
 
   const documentId = doc?.id;
+  const [returns, setReturns] = useState<TaxReturn[] | null>(null);
+  const [targetId, setTargetId] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
+  useEffect(() => {
+    if (!documentId || !isOpen) return;
+    let active = true;
+    setReturns(null);
+    setTargetId('');
+    setLoadFailed(false);
+    api.taxReturns.list({ page_size: 100 }).then(({ items }) => {
+      if (active) setReturns(items);
+    }).catch(() => { if (active) setLoadFailed(true); });
+    return () => { active = false; };
+  }, [documentId, isOpen]);
+  const year = String(fields.find(field => field.fieldName === 'tax_year')?.currentValue ?? '').trim().replace(/\.0+$/, '');
+  const eligible = (returns ?? []).filter(tr => !['confirmed', 'submitted', 'accepted'].includes(tr.status));
+  const matching = eligible.filter(tr => !year || String(tr.tax_year) === year);
+  const target = (returns ?? []).find(tr => tr.id === (doc?.tax_return_id || targetId))
+    ?? (!doc?.tax_return_id && matching.length === 1 ? matching[0] : undefined);
+  const mismatch = target && year && year !== String(target.tax_year);
+  const missingReturn = returns && !doc?.tax_return_id && !matching.length && !target;
+  const yearMessage = year ? (isGerman ? `Bitte zuerst eine Steuererklärung für ${year} erstellen.` : `Create a tax return for ${year} first.`)
+    : (isGerman ? 'Bitte zuerst eine Steuererklärung erstellen.' : 'Create a tax return first.');
+  const transferError = loadFailed ? (isGerman ? 'Steuererklärungen konnten nicht geladen werden.' : 'Could not load tax returns.')
+    : mismatch ? (isGerman ? `Dieser Beleg ist für ${year}, deine Erklärung ist für ${target.tax_year}. Bitte prüfen.` : `This document is for ${year}, your return is for ${target.tax_year}. Please check.`)
+    : missingReturn ? yearMessage : '';
   useEffect(() => {
     setPreviewUrl(null);
     if (!isOpen || !documentId) return;
@@ -312,6 +338,10 @@ export function DocumentReviewModal({
       });
       return;
     }
+    if (andApply && (!target || transferError)) {
+      toast({ title: transferError || (isGerman ? 'Bitte eine Steuererklärung auswählen.' : 'Select a tax return.'), variant: 'destructive' });
+      return;
+    }
     setIsSaving(true);
 
     try {
@@ -331,7 +361,7 @@ export function DocumentReviewModal({
       });
 
       if (andApply) {
-        const result = await api.documents.apply(doc.id);
+        const result = await api.documents.apply(doc.id, doc.tax_return_id ? undefined : target?.id);
         if (selectedCategory === 'salary_certificate' && !result.applied_fields.includes('net_salary')) {
           toast({
             title: isGerman ? 'Nettolohn nicht übernommen' : 'Net salary could not be applied',
@@ -454,6 +484,16 @@ export function DocumentReviewModal({
             </div>
           </div>
 
+          {!doc?.tax_return_id && eligible.length > 0 && (
+            <label className="mt-3 grid gap-1 text-sm font-semibold">
+              {isGerman ? 'In welche Steuererklärung übernehmen?' : 'Which tax return should receive this document?'}
+              <select className="rounded-lg border p-2" value={target?.id || ''} onChange={e => setTargetId(e.target.value)}>
+                <option value="">{isGerman ? 'Bitte auswählen' : 'Please select'}</option>
+                {eligible.map(tr => <option key={tr.id} value={tr.id}>{tr.canton_code === 'ZH' ? 'Zürich' : tr.canton_code} {tr.tax_year}</option>)}
+              </select>
+            </label>
+          )}
+          {transferError && <p role="alert" className="mt-3 rounded-xl bg-orange-50 p-3 text-sm text-orange-900">{transferError}</p>}
           {doc?.extracted_data?._profile_identity_mismatch === true && (
             <p role="alert" className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
               {isGerman
@@ -596,7 +636,7 @@ export function DocumentReviewModal({
                             onChange={(e) => handleFieldValueChange(f.fieldName, e.target.value)}
                             disabled={isRejected}
                             className={`h-8 text-xs font-semibold ${
-                              isEdited ? 'border-amber-400 bg-amber-50/30' : ''
+                              f.fieldName === 'tax_year' && mismatch ? 'border-orange-500 bg-orange-100' : isEdited ? 'border-amber-400 bg-amber-50/30' : ''
                             } ${isRejected ? 'line-through text-slate-400' : ''}`}
                           />
                         </td>

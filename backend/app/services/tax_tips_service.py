@@ -280,13 +280,13 @@ class TaxTipsService:
                 approx_label = "ca." if saving_prefix == "ca." else "bis zu"
                 if is_en:
                     approx_label = "approx." if saving_prefix == "ca." else "up to"
-                saving_display = f"{saving_label} {approx_label} CHF {estimated_saving_chf:,.0f}"
+                saving_display = f"{saving_label} {approx_label} CHF {estimated_saving_chf:,.0f}".replace(",", "'")
 
             applicable_tips.append({
                 "id": tid,
                 "priority": prio,
                 "title": title_out,
-                "text": re.sub(r"(?<=\d)[’'](?=\d{3}\b)", ",", text_out),
+                "text": re.sub(r"(?<=\d)[’,](?=\d{3}\b)", "'", text_out),
                 "estimated_saving_chf": estimated_saving_chf,
                 "saving_display": saving_display,
                 "app_logic": tip.get("app_logic", ""),

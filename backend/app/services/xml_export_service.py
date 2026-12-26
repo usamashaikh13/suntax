@@ -959,11 +959,12 @@ class Ech0119ExportService:
             job_exp_p1 = _sub(deduction, form_element("deduction.professional_expenses", "mainForm/deduction", "jobExpensesPartner1"))
             _pair(job_exp_p1, job_expenses_c, job_expenses_f)
 
+        spouse_job_c = spouse_job_f = 0
         if is_married:
             spouse_job_codes = (
                 "commute_total_spouse", "commute_car_spouse", "commute_bike_spouse", "commute_foot_spouse",
                 "commute_car_oev_fallback_spouse", "meal_deduction_canteen_spouse", "meal_deduction_full_spouse",
-                "meal_deduction_shift_spouse", "work_expenses_flat_spouse",
+                "meal_deduction_shift_spouse", "work_expenses_flat_spouse", "side_job_expenses_spouse",
             )
             spouse_job_c = sum(_find_ded(canton_ded_list, code) or 0 for code in spouse_job_codes)
             spouse_job_f = sum(_find_ded(federal_ded_list, code) or 0 for code in spouse_job_codes)
@@ -1098,8 +1099,8 @@ class Ech0119ExportService:
         _pair(_sub(rev_calc, form_element("income.net", "mainForm/revenueCalculation", "netIncome")), net_c, net_f)
         emit_deduction(rev_calc, form_element("deduction.medical_costs", "mainForm/revenueCalculation", "deductionDiseaseAndAccident"), "medical_expenses")
         emit_deduction(rev_calc, form_element("deduction.donations", "mainForm/revenueCalculation", "deductionCharity"), "donations")
-        adjusted_c = net_c - (_find_ded(canton_ded_list, "medical_expenses") or 0) - donations_c
-        adjusted_f = net_f - (_find_ded(federal_ded_list, "medical_expenses") or 0) - donations_f
+        adjusted_c = _num(net_c) - _num(_find_ded(canton_ded_list, "medical_expenses")) - _num(donations_c)
+        adjusted_f = _num(net_f) - _num(_find_ded(federal_ded_list, "medical_expenses")) - _num(donations_f)
         _pair(_sub(rev_calc, form_element("income.net_pure", "mainForm/revenueCalculation", "adjustedNetIncome")), adjusted_c, adjusted_f)
         child_is_external = ded.get("child_residence", pd.get("child_residence", "me")) == "other"
         for outside, tag, key in ((False, "socialDeductionHomeChild", "home_amount"), (True, "socialDeductionExternalChild", "external_amount")):
@@ -1272,27 +1273,31 @@ class Ech0119ExportService:
                 _pair(_sub(qualified_annex, "deductionPartialTaxation"), qualified_c, qualified_f)
 
         # ── ANNEX: JOB EXPENSES FORM ──────────────────────────────────────────
-        if job_expenses_c > 0 or job_expenses_f > 0:
-            job_expenses_annex = _sub(content, "jobExpenses")
-            job_exp_p1_annex = _sub(job_expenses_annex, "jobExpensePartner1")
-            if commute_cost_c > 0 or commute_cost_f > 0:
-                commute_el = _sub(job_exp_p1_annex, "ticketCostPublicTransport")
-                _pair(commute_el, commute_cost_c, commute_cost_f)
-
-            if meal_cost_c > 0 or meal_cost_f > 0:
-                meal_el = _sub(job_exp_p1_annex, "cateringNonSubsidized")
-                _pair(meal_el, meal_cost_c, meal_cost_f)
-
-            if other_job_costs_c > 0 or other_job_costs_f > 0:
-                other_el = _sub(job_exp_p1_annex, "remainingJobCostFlatrate")
-                _pair(other_el, other_job_costs_c, other_job_costs_f)
-
-            tot_job_el = _sub(job_exp_p1_annex, "totalAmountJobExpenses")
-            _pair(tot_job_el, job_expenses_c, job_expenses_f)
-
-            # Never fabricate address. Only output if place of work is actually provided.
-            if pow_val:
-                _sub(job_exp_p1_annex, "placeOfWorkAddress", pow_val)
+        if job_expenses_c or job_expenses_f or spouse_job_c or spouse_job_f:
+            annex = _sub(content, "jobExpenses")
+            for partner, total_c, total_f in ((1, job_expenses_c, job_expenses_f), (2, spouse_job_c, spouse_job_f)):
+                if not total_c and not total_f:
+                    continue
+                block = _sub(annex, f"jobExpensePartner{partner}")
+                suffix = "_spouse" if partner == 2 else ""
+                for code, tag in (
+                    ("commute_total", "ticketCostPublicTransport"),
+                    ("commute_car_oev_fallback", "ticketCostPublicTransport"),
+                    ("commute_bike", "bicycleOrSmallMotorbike"),
+                    ("commute_car", "amountMotorvehicle"),
+                    ("meal_deduction_canteen", "cateringSubsidized"),
+                    ("meal_deduction_full", "cateringNonSubsidized"),
+                    ("meal_deduction_shift", "cateringShiftWork"),
+                    ("work_expenses_flat", "remainingJobCostFlatrate"),
+                    ("side_job_expenses", "sidelineFlatrate"),
+                ):
+                    c = _find_ded(canton_ded_list, code + suffix)
+                    f = _find_ded(federal_ded_list, code + suffix)
+                    if c or f:
+                        _pair(_sub(block, tag), c, f)
+                _pair(_sub(block, "totalAmountJobExpenses"), total_c, total_f)
+                if partner == 1 and pow_val:
+                    _sub(block, "placeOfWorkAddress", pow_val)
 
         # ── ANNEX: INSURANCE PREMIUMS FORM ────────────────────────────────────
         if ins_c > 0 or ins_f > 0:
@@ -1324,13 +1329,6 @@ class Ech0119ExportService:
 
         # Strip extra blank lines minidom might introduce
         clean_lines = [line for line in pretty_xml.splitlines() if line.strip()]
-        legal_comment = (
-            "<!-- ESTV / Eidgenoessische Steuerverwaltung | "
-            "Taxpayer declaration | "
-            "DirectTaxpayerFiling | eCH-0196 Securities Standard Compatibility -->"
-        )
-        if len(clean_lines) > 1:
-            clean_lines.insert(1, legal_comment)
         return "\n".join(clean_lines)
 
 

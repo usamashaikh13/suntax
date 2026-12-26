@@ -393,12 +393,13 @@ class RulesDataService:
         if isinstance(liab.get("loans"), list):
             liab_total += sum(_num(l.get("outstanding_balance")) for l in liab.get("loans") if isinstance(l, dict))
 
-        medical_deductible = any(
-            _num(line.get("amount")) > 0
+        deductible_codes = {
+            line.get("code")
             for level in ("canton", "federal")
             for line in (calculation_details or {}).get(f"{level}_deductions_list", [])
-            if isinstance(line, dict) and line.get("code") == "medical_expenses"
-        )
+            if isinstance(line, dict) and _num(line.get("amount")) > 0
+        }
+        medical_deductible = "medical_expenses" in deductible_codes
         field_triggers: Dict[str, bool] = {
             "neben": _num(inc.get("side_job_income") or inc.get("self_employment_income")) > 0,
             "ahv": _num(inc.get("ahv_pension")) > 0,
@@ -429,7 +430,8 @@ class RulesDataService:
             "handicap": _num(ded.get("handicap_costs")) > 0,
             "donate": _num(ded.get("donations_total") or ded.get("donations")) >= 100,
             "rentLeist": _num(ded.get("annuity_paid") or ded.get("rentLeist")) > 0,
-            "care": _num(ded.get("childcare_costs") or ded.get("childcare_expenses")) > 0,
+            "care": ("childcare_costs" in deductible_codes if calculation_details
+                     else _num(ded.get("childcare_costs") or ded.get("childcare_expenses")) > 0),
             "life": _num(wealth.get("life_insurance_value") or wealth.get("life")) > 0,
             "korpW": _num(wealth.get("corporate_shares_value") or wealth.get("korpW")) > 0,
             "otherW": other_Assets_tot > 0,

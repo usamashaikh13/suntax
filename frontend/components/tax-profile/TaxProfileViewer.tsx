@@ -513,7 +513,7 @@ export function TaxProfileViewer({
                 step={1}
                 value={incData.net_salary ?? incData.net_employment_income ?? ''}
                 onChange={(e) => {
-                  updateSectionField('income_data', 'net_salary', Math.round(Number(e.target.value) || 0))
+                  updateSectionField('income_data', 'net_salary', Math.trunc(Number(e.target.value) || 0))
                   updateSectionField('income_data', 'net_salary_source', 'manual')
                 }}
                 className="h-8 text-xs font-semibold rounded-lg"
@@ -534,7 +534,7 @@ export function TaxProfileViewer({
                 <Input
                   type="number"
                   value={incData.self_employment_income || incData.side_job_income || ''}
-                  onChange={(e) => updateSectionField('income_data', 'side_job_income', parseFloat(e.target.value) || 0)}
+                  onChange={(e) => updateSectionField('income_data', 'side_job_income', Math.trunc(Number(e.target.value) || 0))}
                   className="h-8 text-xs mt-1 rounded-lg"
                   placeholder="0.00"
                 />
@@ -546,7 +546,7 @@ export function TaxProfileViewer({
                 <Input
                   type="number"
                   value={incData.ahv_pension || ''}
-                  onChange={(e) => updateSectionField('income_data', 'ahv_pension', parseFloat(e.target.value) || 0)}
+                  onChange={(e) => updateSectionField('income_data', 'ahv_pension', Math.trunc(Number(e.target.value) || 0))}
                   className="h-8 text-xs mt-1 rounded-lg"
                   placeholder="0.00"
                 />
@@ -562,7 +562,7 @@ export function TaxProfileViewer({
                 <Input
                   type="number"
                   value={dedData.support_expenses || ''}
-                  onChange={(e) => updateSectionField('deductions_data', 'support_expenses', parseFloat(e.target.value) || 0)}
+                  onChange={(e) => updateSectionField('deductions_data', 'support_expenses', Math.trunc(Number(e.target.value) || 0))}
                   className="h-8 text-xs mt-1 rounded-lg"
                   placeholder="0.00"
                 />
@@ -613,7 +613,7 @@ export function TaxProfileViewer({
                 <Input
                   type="number"
                   value={incData.pk_pension || ''}
-                  onChange={(e) => updateSectionField('income_data', 'pk_pension', parseFloat(e.target.value) || 0)}
+                  onChange={(e) => updateSectionField('income_data', 'pk_pension', Math.trunc(Number(e.target.value) || 0))}
                   className="h-8 text-xs mt-1 rounded-lg"
                   placeholder="0.00"
                 />
@@ -625,7 +625,7 @@ export function TaxProfileViewer({
                 <Input
                   type="number"
                   value={incData.daily_allowances || ''}
-                  onChange={(e) => updateSectionField('income_data', 'daily_allowances', parseFloat(e.target.value) || 0)}
+                  onChange={(e) => updateSectionField('income_data', 'daily_allowances', Math.trunc(Number(e.target.value) || 0))}
                   className="h-8 text-xs mt-1 rounded-lg"
                   placeholder="0.00"
                 />
@@ -639,7 +639,7 @@ export function TaxProfileViewer({
               <Input
                 type="number"
                 value={incData.alimony_received || ''}
-                onChange={(e) => updateSectionField('income_data', 'alimony_received', parseFloat(e.target.value) || 0)}
+                onChange={(e) => updateSectionField('income_data', 'alimony_received', Math.trunc(Number(e.target.value) || 0))}
                 className="h-8 text-xs mt-1 rounded-lg"
                 placeholder="0.00"
               />
@@ -707,7 +707,7 @@ export function TaxProfileViewer({
                 <Input
                   type="number"
                   value={dedData.pillar3a_contributions || ''}
-                  onChange={(e) => updateSectionField('deductions_data', 'pillar3a_contributions', parseFloat(e.target.value) || 0)}
+                  onChange={(e) => updateSectionField('deductions_data', 'pillar3a_contributions', Math.trunc(Number(e.target.value) || 0))}
                   className="h-8 text-xs font-semibold rounded-lg"
                   placeholder="0.00"
                 />
@@ -719,7 +719,7 @@ export function TaxProfileViewer({
                 <Input
                   type="number"
                   value={dedData.pension_buyin || ''}
-                  onChange={(e) => updateSectionField('deductions_data', 'pension_buyin', parseFloat(e.target.value) || 0)}
+                  onChange={(e) => updateSectionField('deductions_data', 'pension_buyin', Math.trunc(Number(e.target.value) || 0))}
                   className="h-8 text-xs font-semibold rounded-lg"
                   placeholder="0.00"
                 />
@@ -735,7 +735,7 @@ export function TaxProfileViewer({
                 <Input
                   type="number"
                   value={dedData.health_insurance_premiums || ''}
-                  onChange={(e) => updateSectionField('deductions_data', 'health_insurance_premiums', parseFloat(e.target.value) || 0)}
+                  onChange={(e) => updateSectionField('deductions_data', 'health_insurance_premiums', Math.trunc(Number(e.target.value) || 0))}
                   className="h-8 text-xs mt-1 rounded-lg"
                   placeholder="0.00"
                 />
@@ -748,7 +748,7 @@ export function TaxProfileViewer({
                 <Input
                   type="number"
                   value={dedData.education_expenses || ''}
-                  onChange={(e) => updateSectionField('deductions_data', 'education_expenses', parseFloat(e.target.value) || 0)}
+                  onChange={(e) => updateSectionField('deductions_data', 'education_expenses', Math.trunc(Number(e.target.value) || 0))}
                   className="h-8 text-xs mt-1 rounded-lg"
                   placeholder="0.00"
                 />
@@ -764,7 +764,7 @@ export function TaxProfileViewer({
                 <Input
                   type="number"
                   value={dedData.childcare_costs || ''}
-                  onChange={(e) => updateSectionField('deductions_data', 'childcare_costs', parseFloat(e.target.value) || 0)}
+                  onChange={(e) => updateSectionField('deductions_data', 'childcare_costs', Math.trunc(Number(e.target.value) || 0))}
                   className="h-8 text-xs mt-1 rounded-lg"
                   placeholder="0.00"
                 />
@@ -777,7 +777,7 @@ export function TaxProfileViewer({
                 <Input
                   type="number"
                   value={dedData.donations || ''}
-                  onChange={(e) => updateSectionField('deductions_data', 'donations', parseFloat(e.target.value) || 0)}
+                  onChange={(e) => updateSectionField('deductions_data', 'donations', Math.trunc(Number(e.target.value) || 0))}
                   className="h-8 text-xs mt-1 rounded-lg"
                   placeholder="0.00"
                 />
@@ -800,7 +800,7 @@ export function TaxProfileViewer({
                 <Input
                   type="number"
                   value={dedData.debt_interest || liabData.debt_interest || ''}
-                  onChange={(e) => updateSectionField('deductions_data', 'debt_interest', parseFloat(e.target.value) || 0)}
+                  onChange={(e) => updateSectionField('deductions_data', 'debt_interest', Math.trunc(Number(e.target.value) || 0))}
                   className="h-8 text-xs mt-1 rounded-lg"
                   placeholder="0.00"
                 />
@@ -921,7 +921,7 @@ export function TaxProfileViewer({
                         <Input
                           type="number"
                           value={pos.gross_revenue_with_tax ?? pos.mit ?? ''}
-                          onChange={(e) => updateSecurity(idx, 'gross_revenue_with_tax', parseFloat(e.target.value) || 0)}
+                          onChange={(e) => updateSecurity(idx, 'gross_revenue_with_tax', Math.trunc(Number(e.target.value) || 0))}
                           placeholder="0.00"
                           className="h-7 text-xs text-right font-mono rounded-lg"
                         />
@@ -930,7 +930,7 @@ export function TaxProfileViewer({
                         <Input
                           type="number"
                           value={pos.gross_revenue_without_tax ?? pos.ohne ?? ''}
-                          onChange={(e) => updateSecurity(idx, 'gross_revenue_without_tax', parseFloat(e.target.value) || 0)}
+                          onChange={(e) => updateSecurity(idx, 'gross_revenue_without_tax', Math.trunc(Number(e.target.value) || 0))}
                           placeholder="0.00"
                           className="h-7 text-xs text-right font-mono rounded-lg"
                         />
@@ -968,23 +968,23 @@ export function TaxProfileViewer({
         <CardContent className="pt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div>
             <label className="text-slate-700 font-semibold block mb-1">{isGerman ? 'Bargeld (CHF)' : 'Cash (CHF)'}</label>
-            <Input type="number" value={wData.cash_value || wData.cash || ''} onChange={e => updateSectionField('wealth_data', 'cash_value', parseFloat(e.target.value) || 0)} className="h-8 text-xs rounded-lg" placeholder="0.00" />
+            <Input type="number" value={wData.cash_value || wData.cash || ''} onChange={e => updateSectionField('wealth_data', 'cash_value', Math.trunc(Number(e.target.value) || 0))} className="h-8 text-xs rounded-lg" placeholder="0.00" />
           </div>
           <div>
             <label className="text-slate-700 font-semibold block mb-1">{isGerman ? 'Gold / Edelmetalle (CHF)' : 'Gold / precious metals (CHF)'}</label>
-            <Input type="number" value={wData.gold_value || ''} onChange={e => updateSectionField('wealth_data', 'gold_value', parseFloat(e.target.value) || 0)} className="h-8 text-xs rounded-lg" placeholder="0.00" />
+            <Input type="number" value={wData.gold_value || ''} onChange={e => updateSectionField('wealth_data', 'gold_value', Math.trunc(Number(e.target.value) || 0))} className="h-8 text-xs rounded-lg" placeholder="0.00" />
           </div>
           <div>
             <label className="text-slate-700 font-semibold block mb-1">{isGerman ? 'Rückkaufswert Lebensversicherung (CHF)' : 'Life-insurance surrender value (CHF)'}</label>
-            <Input type="number" value={wData.life_insurance_value || ''} onChange={e => updateSectionField('wealth_data', 'life_insurance_value', parseFloat(e.target.value) || 0)} className="h-8 text-xs rounded-lg" placeholder="0.00" />
+            <Input type="number" value={wData.life_insurance_value || ''} onChange={e => updateSectionField('wealth_data', 'life_insurance_value', Math.trunc(Number(e.target.value) || 0))} className="h-8 text-xs rounded-lg" placeholder="0.00" />
           </div>
           <div>
             <label className="text-slate-700 font-semibold block mb-1">{isGerman ? 'Eigenes Auto (kein Leasing), Steuerwert CHF' : 'Owned car (not leased), taxable value CHF'}</label>
-            <Input type="number" value={(wData.vehicles || [])[0]?.value || ''} onChange={e => updateSectionField('wealth_data', 'vehicles', [{ vehicle_type: 'car', value: parseFloat(e.target.value) || 0 }])} className="h-8 text-xs rounded-lg" placeholder="0.00" />
+            <Input type="number" value={(wData.vehicles || [])[0]?.value || ''} onChange={e => updateSectionField('wealth_data', 'vehicles', [{ vehicle_type: 'car', value: Math.trunc(Number(e.target.value) || 0) }])} className="h-8 text-xs rounded-lg" placeholder="0.00" />
           </div>
           <div>
             <label className="text-slate-700 font-semibold block mb-1">{isGerman ? 'Erbschaft / Schenkung, am Jahresende noch vorhandener Wert (CHF)' : 'Inheritance / gift value still held at year end (CHF)'}</label>
-            <Input type="number" value={wData.inheritance_gift_value || ''} onChange={e => updateSectionField('wealth_data', 'inheritance_gift_value', parseFloat(e.target.value) || 0)} className="h-8 text-xs rounded-lg" placeholder="0.00" />
+            <Input type="number" value={wData.inheritance_gift_value || ''} onChange={e => updateSectionField('wealth_data', 'inheritance_gift_value', Math.trunc(Number(e.target.value) || 0))} className="h-8 text-xs rounded-lg" placeholder="0.00" />
             {cantonCode === 'ZH' && (
               <label className="mt-2 block text-xs">
                 {isGerman ? 'Im Steuerjahr erhaltene Erbschaften und Schenkungen (Ziffer 50, CHF)' : 'Inheritance and gifts received during the tax year (item 50, CHF)'}

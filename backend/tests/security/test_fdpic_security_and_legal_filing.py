@@ -99,7 +99,7 @@ class TestArgon2idAndTOTP:
 class TestLegalFilingMechanism:
     """Verifies adherence to Swiss Selbstdeklaration pursuant to Art. 110 DBG."""
 
-    def test_xml_export_contains_art_110_dbg_declaration(self):
+    def test_xml_export_does_not_claim_government_authorship(self):
         from types import SimpleNamespace
 
         dummy_return = SimpleNamespace(
@@ -145,9 +145,9 @@ class TestLegalFilingMechanism:
         )
 
         xml_output = generate_ech_xml(dummy_return, dummy_profile, dummy_calc)
-        assert "Taxpayer declaration" in xml_output
-        assert "DirectTaxpayerFiling" in xml_output
-        assert "ESTV / Eidgenoessische Steuerverwaltung" in xml_output
+        assert "ESTV / Eidgenoessische Steuerverwaltung" not in xml_output
+        assert "DirectTaxpayerFiling" not in xml_output
+        assert "<message " in xml_output and "<transactionDate>" in xml_output
 
     def test_pdf_export_contains_art_110_dbg_and_signature(self):
         from types import SimpleNamespace

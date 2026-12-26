@@ -325,7 +325,7 @@ export const taxReturnsApi = {
   /**
    * Lists all tax returns for the current user.
    */
-  async list(params?: { page?: number; size?: number }): Promise<PaginatedResponse<TaxReturn>> {
+  async list(params?: { page?: number; page_size?: number }): Promise<PaginatedResponse<TaxReturn>> {
     const response = await apiClient.get<PaginatedResponse<TaxReturn>>('/tax-returns', {
       params,
     });
@@ -438,7 +438,7 @@ export const taxReturnsApi = {
   /**
    * Gets payment status for tax return.
    */
-  async getPaymentStatus(taxReturnId: string): Promise<{ payment_status: string; is_paid: boolean; amount_chf: number }> {
+  async getPaymentStatus(taxReturnId: string): Promise<{ payment_status: string; is_paid: boolean; sandbox_available: boolean; amount_chf: number }> {
     const response = await apiClient.get(`/tax-returns/${taxReturnId}/payment/status`);
     return response.data;
   },
@@ -703,9 +703,9 @@ export const documentsApi = {
   /**
    * Merges approved extracted data from this document into the tax profile.
    */
-  async apply(documentId: string): Promise<{ message: string; applied_fields: string[] }> {
+  async apply(documentId: string, taxReturnId?: string): Promise<{ message: string; applied_fields: string[] }> {
     const response = await apiClient.post<{ message: string; applied_fields: string[] }>(
-      `/documents/${documentId}/apply`,
+      `/documents/${documentId}/apply`, undefined, { params: { tax_return_id: taxReturnId } },
     );
     return response.data;
   },

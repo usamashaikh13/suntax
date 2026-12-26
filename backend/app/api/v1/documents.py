@@ -936,38 +936,41 @@ async def review_document(
 )
 async def apply_document(
     document_id: str,
+    tax_return_id: Optional[str] = Query(None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     await set_rls_user_id(db, current_user.id)
     doc = await _get_owned_document(db, document_id, str(current_user.id))
 
-    if not doc.tax_return_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Document is not associated with a tax return.",
-        )
-
-    profile_res = await db.execute(
-        select(TaxProfile).where(TaxProfile.tax_return_id == str(doc.tax_return_id))
-    )
-    profile = profile_res.scalar_one_or_none()
-    if not profile:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Tax profile not found for this return.",
-        )
-
+    target_id = doc.tax_return_id or tax_return_id
+    if not target_id:
+        raise HTTPException(400, "Bitte zuerst eine Steuererklärung erstellen.")
+    if doc.tax_return_id and tax_return_id and doc.tax_return_id != tax_return_id:
+        raise HTTPException(409, "Der Beleg ist bereits einer anderen Steuererklärung zugeordnet.")
+    tr = await db.scalar(select(TaxReturn).where(
+        TaxReturn.id == target_id, TaxReturn.user_id == str(current_user.id)
+    ).with_for_update())
+    if not tr:
+        raise HTTPException(404, "Steuererklärung nicht gefunden.")
+    if tr.status in ("confirmed", "submitted", "accepted"):
+        raise HTTPException(409, "Diese Steuererklärung ist abgeschlossen.")
+    year = (doc.extracted_data or {}).get("tax_year")
+    if isinstance(year, dict):
+        year = year.get("value")
+    if year is not None and str(year).strip() not in ("", str(tr.tax_year), f"{tr.tax_year}.0"):
+        raise HTTPException(422, f"Dieser Beleg ist für {year}, deine Erklärung ist für {tr.tax_year}. Bitte prüfen.")
+    from app.api.v1.tax_returns import _get_or_create_profile
+    profile = await _get_or_create_profile(tr, db)
+    doc.tax_return_id = target_id
     applied = await document_pipeline_service.apply_approved_fields_to_profile(doc, profile, db)
     if not applied:
+        await db.rollback()
         return {"message": "No confirmed fields could be transferred.", "applied_fields": []}
     try:
         await set_rls_user_id(db, current_user.id)
-        tr_res = await db.execute(select(TaxReturn).where(TaxReturn.id == str(doc.tax_return_id)))
-        tr = tr_res.scalar_one_or_none()
-        if tr:
-            from app.api.v1.tax_engine import execute_and_persist_calculation
-            await execute_and_persist_calculation(tr, profile, db)
+        from app.api.v1.tax_engine import execute_and_persist_calculation
+        await execute_and_persist_calculation(tr, profile, db)
     except Exception as exc:
         logger.warning("Could not auto-recalculate after document apply: %s", exc)
 

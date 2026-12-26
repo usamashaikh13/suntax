@@ -241,6 +241,7 @@ class TaxProfile:
     gross_employment_income: Decimal = Decimal("0")
     spouse_employment_income: Decimal = Decimal("0")
     side_job_income: Decimal = Decimal("0")
+    side_job_income_spouse: Decimal = Decimal("0")
     ahv_pension: Decimal = Decimal("0")
     pk_pension: Decimal = Decimal("0")
     daily_allowances: Decimal = Decimal("0")
@@ -376,6 +377,14 @@ def _taxable_income_chf(value: Decimal) -> CHFDecimal:
         return _ZERO
     rounded = (value / Decimal("100")).quantize(Decimal("1"), rounding=ROUND_DOWN) * Decimal("100")
     return CHFDecimal(str(rounded))
+
+
+def _zurich_simple_tax(tariff_tax: Decimal, base: Decimal, scale: Decimal) -> Decimal:
+    """ZStB 173.1: truncate the percentage or per-mille rate, then whole CHF."""
+    if base <= _ZERO:
+        return _ZERO
+    rate = (tariff_tax * scale / base).quantize(Decimal("0.001"), rounding=ROUND_DOWN)
+    return (base * rate / scale).to_integral_value(rounding=ROUND_DOWN)
 
 
 def _apply_progressive_bracket(
@@ -893,11 +902,12 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
     except ValueError:
         marital_status = MaritalStatus.SINGLE
 
-    def _val(x: Any) -> Decimal:
+    def _val(x: Any, *, fractional: bool = False) -> Decimal:
         if x is None:
             return Decimal("0")
         try:
-            return Decimal(str(x))
+            value = Decimal(str(x))
+            return value if fractional else value.to_integral_value(rounding=ROUND_DOWN)
         except Exception:
             return Decimal("0")
 
@@ -979,7 +989,7 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
     other_inc = asset_yield + _val(income.get("rental_income")) + _val(income.get("other_income")) + _val(income.get("self_employment_income")) + other_list_sum
     other_inc += _val(income.get("other_pension_2"))
     if marital_status in (MaritalStatus.MARRIED, MaritalStatus.REGISTERED_PARTNERSHIP):
-        other_inc += sum((_val(income.get(key)) for key in ("side_job_income_spouse", "ahv_pension_spouse", "pk_pension_spouse", "other_pension_2_spouse", "unemployment_income_spouse", "daily_allowances_spouse")), _ZERO)
+        other_inc += sum((_val(income.get(key)) for key in ("ahv_pension_spouse", "pk_pension_spouse", "other_pension_2_spouse", "unemployment_income_spouse", "daily_allowances_spouse")), _ZERO)
 
     re_val = Decimal("0")
     if isinstance(real_estate, list):
@@ -1061,13 +1071,13 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
     ).lower()
     commute_km = _val(
         deductions.get("commute_km_per_day")
-        or deductions.get("commute_km")
+        or deductions.get("commute_km"), fractional=True
     )
     home_office_days = int(deductions.get("home_office_days") or 0)
     holidays = int(deductions.get("holidays") or 0)
     working_days = max(0, min(int(_val(deductions.get("working_days", 240))), 240))
     if deductions.get("home_office_days_per_week") is not None:
-        weekly = min(Decimal(5), max(_ZERO, _val(deductions["home_office_days_per_week"])))
+        weekly = min(Decimal(5), max(_ZERO, _val(deductions["home_office_days_per_week"], fractional=True)))
         home_office_days = int((Decimal(max(0, working_days - holidays)) * weekly / 5).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
     meal_type_raw = str(deductions.get("meal_type") or personal.get("meal_type") or "").lower()
     # A meal deduction must be based on an explicit customer confirmation.
@@ -1098,7 +1108,7 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
     spouse_personal = personal.get("partner2") or personal.get("spouse") or {}
     spouse_confession = normalize_confession(personal.get("spouse_confession") or spouse_personal.get("confession") or spouse_personal.get("religion"))
     is_church_member = confession in ("reformed", "catholic", "christ_catholic")
-    church_rate = _val(personal.get("church_tax_rate") or deductions.get("church_tax_rate") or Decimal("0.10"))
+    church_rate = _val(personal.get("church_tax_rate") or deductions.get("church_tax_rate") or Decimal("0.10"), fractional=True)
 
     raw_other_ded = deductions.get("other_deductions")
     if isinstance(raw_other_ded, list):
@@ -1162,6 +1172,7 @@ def _adapt_profile(profile: Any, rules: Optional[TaxRuleSet] = None, tax_return:
         gross_employment_income=gross_emp,
         spouse_employment_income=spouse_emp,
         side_job_income=side_job,
+        side_job_income_spouse=_val(income.get("side_job_income_spouse")),
         ahv_pension=ahv_pension,
         pk_pension=pk_pension,
         daily_allowances=daily_allowances,
@@ -1344,6 +1355,7 @@ class TaxCalculationEngine:
             profile.gross_employment_income
             + (profile.spouse_employment_income if is_married else _ZERO)
             + profile.side_job_income
+            + (profile.side_job_income_spouse if is_married else _ZERO)
             + profile.ahv_pension
             + profile.pk_pension
             + profile.daily_allowances
@@ -1353,6 +1365,7 @@ class TaxCalculationEngine:
             + profile.home_imputed_rent
             + profile.other_income
         )
+        gross_income = gross_income.to_integral_value(rounding=ROUND_DOWN)
         if profile.asset_yield:
             _line("Securities and bank income", profile.asset_yield, "asset_yield", "DBG Art. 20")
         _line(
@@ -1472,11 +1485,14 @@ class TaxCalculationEngine:
             if (use_married_income_scale and rules.cantonal_income_brackets_married)
             else rules.cantonal_income_brackets
         )
-        simple_cantonal_income_tax = _chf(
-            _apply_progressive_bracket(canton_taxable_income, canton_income_brackets)
-        )
+        simple_cantonal_income_tax = _apply_progressive_bracket(canton_taxable_income, canton_income_brackets)
+        if rules.canton_code == "ZH":
+            simple_cantonal_income_tax = _zurich_simple_tax(simple_cantonal_income_tax, canton_taxable_income, Decimal(100))
+        else:
+            simple_cantonal_income_tax = _chf(simple_cantonal_income_tax)
         state_mult = Decimal(str(getattr(rules, "state_multiplier", 100) or 100))
         cantonal_income_tax = _chf(simple_cantonal_income_tax * state_mult / Decimal("100"))
+        _line("Einfache Staatssteuer", simple_cantonal_income_tax, "simple_state_tax", f"StG {rules.canton_code} § 35", canton=rules.canton_code)
         _line(
             f"Cantonal Income Tax ({rules.canton_code}, {int(state_mult)}%)",
             cantonal_income_tax,
@@ -1508,9 +1524,11 @@ class TaxCalculationEngine:
             if (use_married_income_scale and rules.cantonal_wealth_brackets_married)
             else rules.cantonal_wealth_brackets
         )
-        cantonal_wealth_simple = _chf(
-            _apply_wealth_brackets(taxable_wealth, wealth_brackets)
-        )
+        cantonal_wealth_simple = _apply_wealth_brackets(taxable_wealth, wealth_brackets)
+        if rules.canton_code == "ZH":
+            cantonal_wealth_simple = _zurich_simple_tax(cantonal_wealth_simple, taxable_wealth, Decimal(1000))
+        else:
+            cantonal_wealth_simple = _chf(cantonal_wealth_simple)
         _line(
             f"Wealth Tax ({rules.canton_code}) — simple tax",
             cantonal_wealth_simple,
@@ -1841,7 +1859,7 @@ class TaxCalculationEngine:
                 "side_job_expenses",
                 "Berufskosten Nebenerwerb",
                 base_result.deductions_applied.side_job_expenses > _ZERO,
-                {"side_job_income": _ZERO},
+                {"side_job_income": _ZERO, "side_job_income_spouse": _ZERO},
             ),
             (
                 "two_earner",
@@ -2161,7 +2179,7 @@ class TaxCalculationEngine:
                 commute_km_per_day=2 * Decimal(str(spouse_work.get("commute_km_one_way", 0))),
                 car_reason=spouse_work.get("car_reason", ""),
                 working_days=spouse_work.get("working_days", 240),
-                holidays=spouse_work.get("holidays", 0),
+                holidays=spouse_work.get("holidays", 25),
                 home_office_days=spouse_work.get("home_office_days", 0),
                 meal_type=spouse_work.get("meal_type", "none"),
                 meal_shift_days=spouse_work.get("meal_shift_days", 0),
@@ -2174,21 +2192,24 @@ class TaxCalculationEngine:
             spouse_work_costs = sum(spouse_amounts.values(), _ZERO)
 
         # 3b. Side-job expenses (Nebenerwerb)
-        side_amt = _ZERO
-        if profile.side_job_income > _ZERO:
-            raw_side = _chf(profile.side_job_income * lim.side_job_flat_rate_pct)
-            side_amt = min(profile.side_job_income, max(min(profile.side_job_income, lim.side_job_min), min(raw_side, lim.side_job_max)))
-        items.append({
-            "code": "side_job_expenses",
-            "label": "Berufskosten Nebenerwerb",
-            "amount": side_amt,
-            "level": lvl,
-            "form_field": "2.3b",
-            "rule_type": "rate",
-            "source_ref": "DBG Art. 26" if lvl == "federal" else f"StG {rules.canton_code} VPBU Ziff. I/3",
-            "explanation": f"20% des Nebenerwerbs (Min. CHF {lim.side_job_min:,.0f}, Max. CHF {lim.side_job_max:,.0f})",
-        })
-        dmap["side_job_expenses"] = side_amt
+        def side_expenses(income: Decimal) -> Decimal:
+            if income <= _ZERO:
+                return _ZERO
+            flat = income * lim.side_job_flat_rate_pct
+            return min(income, max(lim.side_job_min, min(flat, lim.side_job_max))).to_integral_value(rounding=ROUND_DOWN)
+
+        side_amt = side_expenses(profile.side_job_income)
+        spouse_side = side_expenses(profile.side_job_income_spouse) if is_married else _ZERO
+        for suffix, amount in (("", side_amt), ("_spouse", spouse_side)):
+            items.append({
+                "code": "side_job_expenses" + suffix,
+                "label": "Berufskosten Nebenerwerb" + (" (Person 2)" if suffix else ""),
+                "amount": amount, "level": lvl, "form_field": "11.2" if suffix else "11.1",
+                "rule_type": "rate",
+                "source_ref": "DBG Art. 26" if lvl == "federal" else f"StG {rules.canton_code} VPBU Ziff. I/3",
+                "explanation": f"20% des Nebenerwerbs (Min. CHF {lim.side_job_min:,.0f}, Max. CHF {lim.side_job_max:,.0f})",
+            })
+        dmap["side_job_expenses"] = side_amt + spouse_side
 
         # 4. Pillar 3a (plus optional spouse Pillar 3a)
         p3a_limit = lim.pillar3a_self_employed_max if profile.is_self_employed else lim.pillar3a_employed_max
@@ -2275,12 +2296,12 @@ class TaxCalculationEngine:
         # 4e. Two-earner & married deductions
         two_earner_amt = _ZERO
         main_salary = profile.net_salary or profile.gross_employment_income
-        if is_married and main_salary + profile.side_job_income > _ZERO and spouse_salary > _ZERO:
+        if is_married and main_salary + profile.side_job_income > _ZERO and spouse_salary + profile.side_job_income_spouse > _ZERO:
             main_remaining = max(
                 _ZERO, main_salary + profile.side_job_income - side_amt
                 - sum(main_work.values(), _ZERO) - p3a_amt - p3a_catchup_amt - pk_buyin_amt
             )
-            spouse_remaining = max(_ZERO, spouse_salary - spouse_work_costs - spouse_p3a)
+            spouse_remaining = max(_ZERO, spouse_salary + profile.side_job_income_spouse - spouse_side - spouse_work_costs - spouse_p3a)
             lower_earnings = min(main_remaining, spouse_remaining)
             if lim.two_earner_rate > _ZERO:
                 rate_deduction = _chf(lower_earnings * lim.two_earner_rate)
@@ -2424,20 +2445,15 @@ class TaxCalculationEngine:
             dmap["other"] += exempt
 
         # Compute statutory Reineinkommen BEFORE income-dependent deductions (§§ 26-31 StG / Art. 26-33 DBG)
-        pre_dependent_sum = sum(
-            dmap[k]
-            for k in (
-                "commuting", "meals", "professional_expenses", "side_job_expenses",
-                "pillar3a", "pillar3a_catchup", "pension_buyin", "education",
-                "two_earner", "married_deduction", "health_insurance", "interest_expenses",
-                "childcare", "party_donations", "other",
-            )
-        )
-        reineinkommen_base = max(_chf(gross_income - pre_dependent_sum), _ZERO)
+        # Ziffer 21 excludes social deductions. Each declaration line is in whole CHF.
+        for item in items:
+            item["amount"] = item["amount"].to_integral_value(rounding=ROUND_DOWN)
+        pre_dependent_sum = sum((item["amount"] for item in items if item["code"] != "married_deduction"), _ZERO)
+        reineinkommen_base = max(gross_income - pre_dependent_sum, _ZERO)
 
         # 10. Medical expenses (5% excess threshold of Reineinkommen per § 32 lit. a StG / DBG Art. 33 lit. h)
-        med_thresh = _chf(reineinkommen_base * lim.medical_expense_threshold_pct)
-        med_amt = _chf(max(profile.medical_expenses_paid - med_thresh, _ZERO))
+        med_thresh = reineinkommen_base * lim.medical_expense_threshold_pct
+        med_amt = max(profile.medical_expenses_paid - med_thresh, _ZERO).to_integral_value(rounding=ROUND_DOWN)
         items.append({
             "code": "medical_expenses",
             "label": "Krankheits- und Unfallkosten",
@@ -2452,8 +2468,8 @@ class TaxCalculationEngine:
 
         # 11. Charitable Donations (min CHF 100, max 20% of Reineinkommen per § 32 lit. b StG / Art. 33a DBG)
         if profile.donations >= lim.donation_min_chf and reineinkommen_base > _ZERO:
-            don_max = _chf(reineinkommen_base * lim.donation_max_pct)
-            don_amt = _chf(min(profile.donations, don_max))
+            don_max = reineinkommen_base * lim.donation_max_pct
+            don_amt = min(profile.donations, don_max).to_integral_value(rounding=ROUND_DOWN)
         else:
             don_amt = _ZERO
         items.append({
@@ -2512,6 +2528,9 @@ class TaxCalculationEngine:
                 ("pillar3a", profile.pillar3a_contribution),
             ) if amount > _ZERO
         }
+        for item in items:
+            if "explanation" in item:
+                item["explanation"] = item["explanation"].replace(",", "'")
         active_items = [item for item in items if item["amount"] > _ZERO or item["code"] in claimed_codes]
         total_ded = sum((it["amount"] for it in active_items), _ZERO)
         return total_ded, active_items, dmap

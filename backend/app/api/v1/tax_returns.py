@@ -1001,7 +1001,7 @@ async def simulate_sandbox_payment_endpoint(
     Disabled in production with live Payrexx credentials.
     """
     # 1. HARD SECURITY GATE: Never allow payment simulation in production under any circumstance
-    if settings.ENVIRONMENT == "production":
+    if settings.ENVIRONMENT.lower() not in ("staging", "development", "dev", "test", "testing", "local"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Payment simulation is strictly forbidden in production environments.",
@@ -1256,6 +1256,7 @@ async def get_payment_status(
         "payment_amount": tax_return.payment_amount or 39.0,
         "paid_at": tax_return.paid_at.isoformat() if tax_return.paid_at else None,
         "is_paid": (tax_return.payment_status == "paid"),
+        "sandbox_available": settings.ENVIRONMENT.lower() == "staging" and not payrexx_service.is_configured,
         "gateway_id": tax_return.payment_gateway_id,
         "transaction_id": tax_return.payment_transaction_id,
     }

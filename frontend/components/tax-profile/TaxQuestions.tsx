@@ -151,7 +151,7 @@ export function TaxQuestions({
     meal_shift_days: number; has_pillar2: boolean;
   }>({
     commute_mode: 'pt', ticket_cost: Number(deductions.commute_spouse || 0), commute_km_one_way: 0,
-    car_reason: '', working_days: 240, holidays: 0, home_office_days: 0, meal_type: 'none',
+    car_reason: '', working_days: 240, holidays: 25, home_office_days: 0, meal_type: 'none',
     meal_shift_days: 0, has_pillar2: true, ...deductions.spouse_work,
   })
   const updateSpouseWork = (key: string, value: string | number | boolean) =>
@@ -881,9 +881,9 @@ export function TaxQuestions({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {[
               { id: 'none', labelDe: 'Ja, ich kann nach Hause', labelEn: 'Yes, I can go home', noteDe: 'kein Verpflegungsabzug', noteEn: 'no meal deduction' },
-              { id: 'out', labelDe: 'Nein, ich kann nicht nach Hause', labelEn: 'No, I cannot go home', noteDe: 'selbst bezahlt · max. CHF 3’200', noteEn: 'self-funded · max. CHF 3,200' },
-              { id: 'cheap', labelDe: 'Nein – Kantine / Lunch-Checks (Feld G)', labelEn: 'No – canteen / lunch checks (Box G)', noteDe: 'vom Arbeitgeber verbilligt · max. CHF 1’600', noteEn: 'subsidised by employer · max. CHF 1,600' },
-              ...(cantonCode === 'ZH' ? [{ id: 'shift_meals', labelDe: 'Schicht- oder Nachtarbeit', labelEn: 'Shift or night work', noteDe: 'CHF 15 pro ausgewiesenem Schichttag · max. CHF 3’200', noteEn: 'CHF 15 per documented shift day · max. CHF 3,200' }] : []),
+              { id: 'out', labelDe: 'Nein, ich kann nicht nach Hause', labelEn: 'No, I cannot go home', noteDe: 'selbst bezahlt · max. CHF 3’200', noteEn: 'self-funded · max. CHF 3’200' },
+              { id: 'cheap', labelDe: 'Nein – Kantine / Lunch-Checks (Feld G)', labelEn: 'No – canteen / lunch checks (Box G)', noteDe: 'vom Arbeitgeber verbilligt · max. CHF 1’600', noteEn: 'subsidised by employer · max. CHF 1’600' },
+              ...(cantonCode === 'ZH' ? [{ id: 'shift_meals', labelDe: 'Schicht- oder Nachtarbeit', labelEn: 'Shift or night work', noteDe: 'CHF 15 pro ausgewiesenem Schichttag · max. CHF 3’200', noteEn: 'CHF 15 per documented shift day · max. CHF 3’200' }] : []),
             ].map(m => (
               <button
                 key={m.id}
