@@ -1336,6 +1336,51 @@ def test_questions_reflect_document_gaps_and_language():
 
 
 @pytest.mark.asyncio
+async def test_staging_gemini_uses_only_synthetic_topics(monkeypatch):
+    from google import genai
+    from app.services import smart_questions_service as service
+
+    for name, value in {
+        "ENVIRONMENT": "staging", "ENABLE_GEMINI_QUESTIONS": True,
+        "GEMINI_QUESTIONS_API_KEY": "test-key", "ENABLE_EXTERNAL_AI_EXTRACTION": False,
+    }.items():
+        monkeypatch.setattr(service.settings, name, value)
+    monkeypatch.setattr(service, "_bank", {})
+    monkeypatch.setattr(service, "_retry_after", 0.0)
+    client = MagicMock()
+    monkeypatch.setattr(genai, "Client", lambda **kwargs: client)
+    generate = client.models.generate_content
+    generate.return_value.text = (
+        '{"q_pillar3a_contribution":{"de":"Einzahlung in die Säule 3a?","en":"Paid into pillar 3a?"},'
+        '"q_commuting_mode":{"de":"<script>?","en":"How do you commute?"}}'
+    )
+    with patch.object(service, "get_client", side_effect=AssertionError("External extraction must stay off")):
+        questions = await service.generate_ai_questions(
+            personal_data={"name": "PRIVATE_NAME"}, income_data={"net_salary": 987654},
+            wealth_data={}, deductions_data={}, liabilities_data={}, documents=[],
+        )
+        bank = await service.synthetic_question_bank()
+        assert await service.synthetic_question_bank() == bank
+    generate.assert_called_once()
+    assert generate.call_args.kwargs["contents"] == service._QUESTION_PROMPT
+    assert "PRIVATE_NAME" not in str(generate.call_args)
+    assert "987654" not in str(generate.call_args)
+    assert list(bank) == ["q_pillar3a_contribution"]
+    prompts = service.review_prompts(questions, [], {}, "de", bank)
+    assert any(q["source"] == "gemini" and q["question"] == "Einzahlung in die Säule 3a?" for q in prompts)
+    assert any(q["source"] == "rules" for q in prompts)
+    monkeypatch.setattr(service.settings, "ENVIRONMENT", "production")
+    assert await service.synthetic_question_bank() == {}
+    monkeypatch.setattr(service.settings, "ENVIRONMENT", "staging")
+    monkeypatch.setattr(service, "_bank", {})
+    monkeypatch.setattr(service, "_retry_after", 0.0)
+    generate.side_effect = TimeoutError()
+    assert await service.synthetic_question_bank() == {}
+    assert await service.synthetic_question_bank() == {}
+    assert generate.call_count == 2
+
+
+@pytest.mark.asyncio
 async def test_ai_generated_questions_with_gemini_and_fallback():
     """
     Test 25 (Milestone 2): Verifies AI-generated questions service with dynamic Gemini call

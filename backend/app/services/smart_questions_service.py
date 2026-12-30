@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
@@ -222,12 +223,91 @@ _GERMAN_QUESTIONS = {
 }
 
 
-def review_prompts(questions, documents, income_data, language):
+# This is the entire outbound dataset. Never interpolate request, profile or OCR data.
+_SYNTHETIC_TOPICS = {
+    "q_employment_status": "main employment status",
+    "q_gross_salary": "net salary for employees, box 11 of the salary certificate",
+    "q_pillar3a_contribution": "whether the fictional person contributed to pillar 3a",
+    "q_commuting_mode": "commuting mode",
+    "q_health_insurance": "premiums paid personally after subsidies",
+    "q_childcare_expenses": "third-party childcare costs",
+    "q_mortgage_details": "mortgage or property loans",
+    "q_bank_accounts": "bank accounts or securities held on 31 December",
+    "q_charitable_donations": "donations of at least CHF 100 to eligible organisations or parties",
+}
+_QUESTION_PROMPT = (
+    "Write reusable follow-up questions for a fictional Swiss tax preparation exercise. "
+    "Return a JSON object keyed by the following topic IDs. Each value must be an object "
+    "with exactly two strings, de (Schweizer Hochdeutsch, standard German with ss instead of ß, informal du, never dialect) "
+    "and en (English). Each string must be one short, direct question ending in ?. "
+    "Do not include names, personal identifiers, advice, calculations, links or markup. "
+    "Use standard terms Lohnausweis, Nettolohn, Säule 3a and Prämienverbilligung in German. Do not assume a deduction applies. Topics: " + json.dumps(_SYNTHETIC_TOPICS)
+)
+_bank_lock = asyncio.Lock()
+_bank: Dict[str, Dict[str, str]] = {}
+_retry_after = 0.0
+
+
+def _generate_synthetic_bank() -> Dict[str, Dict[str, str]]:
+    from google import genai
+    from google.genai import types
+
+    client = genai.Client(
+        api_key=settings.GEMINI_QUESTIONS_API_KEY,
+        http_options=types.HttpOptions(timeout=15000),
+    )
+    response = client.models.generate_content(
+        model=settings.GEMINI_QUESTIONS_MODEL,
+        contents=_QUESTION_PROMPT,
+        config=types.GenerateContentConfig(
+            temperature=0.1, response_mime_type="application/json", max_output_tokens=2048,
+        ),
+    )
+    data = json.loads(response.text or "{}")
+    if not isinstance(data, dict):
+        return {}
+    bank = {}
+    for key in _SYNTHETIC_TOPICS:
+        pair = data.get(key)
+        if not isinstance(pair, dict):
+            continue
+        if all(
+            isinstance(pair.get(lang), str) and 5 <= len(pair[lang]) <= 220
+            and pair[lang].endswith("?") and not re.search(r"[<>\n\r]|https?://", pair[lang])
+            for lang in ("de", "en")
+        ):
+            bank[key] = {lang: pair[lang] for lang in ("de", "en")}
+    return bank
+
+
+async def synthetic_question_bank() -> Dict[str, Dict[str, str]]:
+    """Generate once per staging worker. Never pass user data into this function."""
+    global _bank, _retry_after
+    if not (settings.ENVIRONMENT == "staging" and settings.ENABLE_GEMINI_QUESTIONS
+            and settings.GEMINI_QUESTIONS_API_KEY and not settings.ENABLE_EXTERNAL_AI_EXTRACTION):
+        return {}
+    async with _bank_lock:
+        if not _bank and time.monotonic() >= _retry_after:
+            try:
+                _bank = await asyncio.to_thread(_generate_synthetic_bank)
+            except Exception as exc:
+                # SDK errors may contain request details. Log only the error type.
+                logger.warning("Synthetic question generation failed (%s)", type(exc).__name__)
+            _retry_after = time.monotonic() + 300
+        return _bank
+
+
+def review_prompts(questions, documents, income_data, language, bank=None):
     """Build read-only guidance for the existing validated form controls."""
     german = language == "de"
     prompts = []
     for item in questions:
         if item.get("is_answered") or item.get("answer"):
+            continue
+        if bank and item["id"] in bank:
+            prompts.append({
+                "id": item["id"], "question": bank[item["id"]][language], "source": "gemini",
+            })
             continue
         question = item["question"]
         if german and item.get("source") != "gemini":
@@ -391,6 +471,8 @@ async def generate_ai_questions(
         existing_answers=existing_answers,
     )
 
+    if settings.ENABLE_GEMINI_QUESTIONS:
+        return rule_questions
     client = get_client()
     if not client:
         return rule_questions

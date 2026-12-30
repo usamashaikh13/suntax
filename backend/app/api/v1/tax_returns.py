@@ -55,6 +55,7 @@ from app.services.smart_questions_service import (
     generate_smart_questions,
     generate_ai_questions,
     review_prompts,
+    synthetic_question_bank,
     apply_answers_to_profile,
 )
 from app.services.tax_optimization_service import compute_tax_opportunities
@@ -657,7 +658,8 @@ async def get_tax_return_questions(
         language=language,
     )
     if preview:
-        prompts = review_prompts(qs, docs, profile.income_data or {}, language)
+        bank = await synthetic_question_bank()
+        prompts = review_prompts(qs, docs, profile.income_data or {}, language, bank)
         return [TaxQuestion.model_validate(q) for q in prompts]
     profile.tax_questions = qs
     db.add(profile)

@@ -180,6 +180,9 @@ class Settings(BaseSettings):
     STORAGE_ENCRYPTION_KEY_ID: Optional[str] = None
 
     # ── Google Gemini ─────────────────────────────────────────────────────────
+    ENABLE_GEMINI_QUESTIONS: bool = False
+    GEMINI_QUESTIONS_API_KEY: str = ""
+    GEMINI_QUESTIONS_MODEL: str = "gemini-3.5-flash-lite"
     GEMINI_API_KEY: str = "your-gemini-api-key"
     GEMINI_MODEL: str = "gemini-3.8-flash"
     ENABLE_EXTERNAL_AI_EXTRACTION: bool = False  # Privacy safeguard: external AI requires explicit opt-in
