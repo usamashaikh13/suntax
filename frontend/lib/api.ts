@@ -778,9 +778,10 @@ export const taxProfileApi = {
   /**
    * Gets AI-generated questions for a tax return.
    */
-  async getQuestions(taxReturnId: string): Promise<TaxQuestion[]> {
+  async getQuestions(taxReturnId: string, previewLanguage?: "de" | "en"): Promise<TaxQuestion[]> {
     const response = await apiClient.get<TaxQuestion[]>(
       `/tax-returns/${taxReturnId}/questions`,
+      { params: previewLanguage ? { preview: true, language: previewLanguage } : undefined },
     );
     return response.data;
   },

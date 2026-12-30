@@ -1302,6 +1302,39 @@ async def test_cross_document_conflict_detected_and_flagged(db_session: AsyncSes
     assert any("Conflicting AHV numbers found" in m for m in flag_messages)
 
 
+@pytest.mark.parametrize(("body", "expected", "classifier"), [
+    ("Arbeitgeber Muster AG\nBruttolohn 50000\nBeiträge AHV ALV NBUV 4000\nNettolohn 46000", "salary_certificate", "naive_bayes"),
+    ("Bank\nKontonummer 123\nKontosaldo 1200\nHabenzinsen 12\nSteuerjahr 2025", "bank_statement", "naive_bayes"),
+    ("Kontonummer 123\nKontosaldo 1200\nHabenzinsen 12", "bank_statement", "keywords"),
+    ("Einladung zur Veranstaltung am Samstag", "other", "unknown"),
+    ("Lohnausweis\nBank Kontonummer Kontosaldo", "salary_certificate", "title"),
+])
+def test_classification_uses_document_evidence(body, expected, classifier):
+    ocr = ocr_service.process_file(create_digital_pdf(body), mime_type="application/pdf", filename="scan.pdf")
+    result = document_extractor.process_document(ocr, filename="scan.pdf")
+    assert result.document_type == expected
+    assert result.data_payload["_metadata"]["classifier"] == classifier
+
+
+def test_questions_reflect_document_gaps_and_language():
+    from types import SimpleNamespace
+    from app.services.smart_questions_service import generate_smart_questions, review_prompts
+
+    salary = SimpleNamespace(document_type="salary_certificate", extracted_data={"gross_salary": 50000})
+    docs = [salary]
+    questions = generate_smart_questions(
+        personal_data={}, income_data={}, wealth_data={}, deductions_data={}, liabilities_data={},
+        documents=docs, existing_answers={},
+    )
+    german = review_prompts(questions, docs, {}, "de")
+    assert any("Ziffer 11" in q["question"] for q in german)
+    assert any("Säule 3a" in q["question"] for q in german)
+    salary.extracted_data["net_salary"] = 46000
+    english = review_prompts(questions, docs, {}, "en")
+    assert not any(q["id"] == "q_missing_net_salary" for q in english)
+    assert any("Pillar 3a" in q["question"] for q in english)
+
+
 @pytest.mark.asyncio
 async def test_ai_generated_questions_with_gemini_and_fallback():
     """

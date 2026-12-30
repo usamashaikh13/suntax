@@ -26,7 +26,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useToast } from '@/components/ui/toast'
 import { api } from '@/lib/api'
-import { TaxProfile } from '@/types'
+import { TaxProfile, TaxQuestion } from '@/types'
 import { QuestionInfoTextData } from './ContextualInfoModal'
 import { useTranslation } from '@/lib/i18n/LanguageContext'
 import { formatApiError } from '@/lib/utils'
@@ -40,6 +40,63 @@ interface Props {
   onUpdate?: () => void
   onNavigateTab?: (tab: string) => void
   onValidationChange?: (isValid: boolean, missingHint: string) => void
+}
+
+const questionTargets: Record<string, string> = {
+  q_commuting_mode: 'commute',
+  q_childcare_expenses: 'childcare',
+  q_pillar3a_contribution: 'pillar3a',
+  q_health_insurance: 'health-insurance-input',
+}
+
+function FollowUpQuestions({ taxReturnId, isGerman }: { taxReturnId: string; isGerman: boolean }) {
+  const [prompts, setPrompts] = useState<TaxQuestion[] | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  async function checkProfile() {
+    setLoading(true)
+    setFailed(false)
+    try {
+      setPrompts(await api.taxProfile.getQuestions(taxReturnId, isGerman ? 'de' : 'en'))
+    } catch {
+      setFailed(true)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <section className="space-y-3 rounded-2xl border bg-white p-4" data-testid="follow-up-questions">
+      <Button type="button" variant="outline" disabled={loading} onClick={checkProfile}>
+        {isGerman ? 'Gespeicherte Angaben prüfen' : 'Check saved details'}
+      </Button>
+      <div aria-live="polite" className="text-sm text-slate-700">
+        {loading && (isGerman ? 'Angaben werden geprüft …' : 'Checking details…')}
+        {failed && (isGerman ? 'Bitte versuche es erneut.' : 'Please try again.')}
+        {!loading && !failed && prompts && (
+          prompts.length ? (
+            <ul className="space-y-2">
+              {prompts.map(item => (
+                <li key={item.id}>
+                  {item.question}{' '}
+                  {questionTargets[item.id] ? (
+                    <a className="text-emerald-800 underline" href={'#' + questionTargets[item.id]}>
+                      {isGerman ? 'Zur Frage' : 'Go to question'}
+                    </a>
+                  ) : (
+                    <span className="text-xs text-slate-500">
+                      {isGerman ? 'Schritt 4 · Steuerprofil' : 'Step 4 · Tax profile'}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (isGerman ? 'Keine weiteren Rückfragen.' : 'No further questions.')
+        )}
+      </div>
+    </section>
+  )
 }
 
 type AddressSuggestion = { label: string; lat: number; lon: number }
@@ -571,7 +628,8 @@ export function TaxQuestions({
       </div>
 
       {/* ── 1. Arbeitsweg ── */}
-      <Card className="border-[#ECE8DF] bg-white rounded-2xl shadow-xs overflow-hidden">
+      <FollowUpQuestions key={taxReturnId + isGerman} taxReturnId={taxReturnId} isGerman={isGerman} />
+      <Card id="commute" className="border-[#ECE8DF] bg-white rounded-2xl shadow-xs overflow-hidden">
         <CardHeader className="bg-slate-50/70 border-b pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
@@ -1193,7 +1251,7 @@ export function TaxQuestions({
 
       {/* ── 11. Fremdbetreuung Kinder (if children > 0) ── */}
       {numChildren > 0 && (
-        <Card className="border-[#ECE8DF] bg-white rounded-2xl shadow-xs overflow-hidden">
+        <Card id="childcare" className="border-[#ECE8DF] bg-white rounded-2xl shadow-xs overflow-hidden">
           <CardHeader className="bg-slate-50/70 border-b pb-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
@@ -1243,7 +1301,7 @@ export function TaxQuestions({
       )}
 
       {/* ── 12. Säule 3a ── */}
-      <Card className="border-[#ECE8DF] bg-white rounded-2xl shadow-xs overflow-hidden">
+      <Card id="pillar3a" className="border-[#ECE8DF] bg-white rounded-2xl shadow-xs overflow-hidden">
         <CardHeader className="bg-slate-50/70 border-b pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">

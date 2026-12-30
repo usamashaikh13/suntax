@@ -41,7 +41,7 @@ def generate_smart_questions(
     has_salary_doc = "salary_certificate" in doc_types
     gross_income = float(income_data.get("employment_income") or income_data.get("gross_salary") or 0)
     
-    if not has_salary_doc and gross_income <= 0:
+    if not has_salary_doc and not income_data.get("net_salary") and not income_data.get("pension_income") and gross_income <= 0:
         questions.append({
             "id": "q_employment_status",
             "category": "income",
@@ -61,9 +61,9 @@ def generate_smart_questions(
         questions.append({
             "id": "q_gross_salary",
             "category": "income",
-            "question": "What was your annual gross salary (Lohnausweis Box 8) in CHF?",
+            "question": "If employed, what was your net salary (salary certificate, box 11) in CHF?",
             "is_required": True,
-            "field_hint": "income_data.employment_income",
+            "field_hint": "income_data.net_salary",
             "options": None,
             "answer": existing_answers.get("q_gross_salary") or (str(gross_income) if gross_income > 0 else None),
             "is_answered": bool(existing_answers.get("q_gross_salary") or gross_income > 0),
@@ -77,7 +77,7 @@ def generate_smart_questions(
         questions.append({
             "id": "q_pillar3a_contribution",
             "category": "deductions",
-            "question": "Did you pay into a Pillar 3a pension account during the tax year (max deduction CHF 7,258 for employees)?",
+            "question": "Did you pay into a Pillar 3a pension account during the tax year?",
             "is_required": False,
             "field_hint": "deductions_data.pillar3a_contributions",
             "options": [
@@ -209,6 +209,49 @@ def generate_smart_questions(
     return questions
 
 
+_GERMAN_QUESTIONS = {
+    "q_employment_status": "Was war deine hauptsächliche Erwerbstätigkeit?",
+    "q_gross_salary": "Falls du angestellt warst, wie hoch war dein Nettolohn (Ziffer 11)?",
+    "q_pillar3a_contribution": "Hast du in die Säule 3a eingezahlt?",
+    "q_commuting_mode": "Wie bist du zur Arbeit gefahren?",
+    "q_health_insurance": "Wie viel hast du nach Abzug der Prämienverbilligung selbst bezahlt?",
+    "q_childcare_expenses": "Hast du für die Betreuung deiner Kinder durch Dritte bezahlt?",
+    "q_mortgage_details": "Hast du eine Hypothek oder andere Schulden für deine Liegenschaft?",
+    "q_bank_accounts": "Hattest du am 31. Dezember Bankkonten oder Wertschriften?",
+    "q_charitable_donations": "Hast du mindestens CHF 100 an anerkannte Organisationen oder Parteien gespendet?",
+}
+
+
+def review_prompts(questions, documents, income_data, language):
+    """Build read-only guidance for the existing validated form controls."""
+    german = language == "de"
+    prompts = []
+    for item in questions:
+        if item.get("is_answered") or item.get("answer"):
+            continue
+        question = item["question"]
+        if german and item.get("source") != "gemini":
+            question = _GERMAN_QUESTIONS.get(item["id"], question)
+        prompts.append({"id": item["id"], "question": question, "source": item.get("source", "rules")})
+
+    for doc in documents:
+        if doc.document_type != "salary_certificate":
+            continue
+        data = doc.extracted_data or {}
+        if data.get("net_salary") or income_data.get("net_salary"):
+            continue
+        prompts.append({
+            "id": "q_missing_net_salary",
+            "question": (
+                "Auf deinem Lohnausweis fehlt der Nettolohn. Wie hoch ist der Betrag in Ziffer 11?"
+                if german else "Your salary certificate is missing net pay. What amount is in box 11?"
+            ),
+            "source": "document",
+        })
+        break
+    return prompts
+
+
 def _call_gemini_for_questions(
     canton_code: str,
     tax_year: int,
@@ -218,6 +261,7 @@ def _call_gemini_for_questions(
     wealth_summary: str,
     deductions_summary: str,
     personal_summary: str,
+    language: str = "en",
 ) -> List[Dict[str, Any]]:
     """Synchronous worker that calls Google Gemini to generate targeted questions."""
     client = get_client()
@@ -239,6 +283,7 @@ def _call_gemini_for_questions(
     )
 
     prompt = f"""
+Write all questions and options in {"German" if language == "de" else "English"}.
 Tax Declaration Context:
 - Canton: {canton_code}
 - Tax Year: {tax_year}
@@ -253,7 +298,7 @@ Return a JSON array of objects with the following schema:
   {{
     "id": "q_descriptive_key",
     "category": "deductions",
-    "question": "Clear, polite English question text",
+    "question": "Clear, polite question text",
     "is_required": false,
     "field_hint": "deductions_data.pillar3a_contributions",
     "options": ["Option 1", "Option 2"]
@@ -326,6 +371,7 @@ async def generate_ai_questions(
     canton_code: Optional[str] = "ZH",
     tax_year: Optional[int] = 2025,
     existing_answers: Optional[Dict[str, str]] = None,
+    language: str = "en",
 ) -> List[Dict[str, Any]]:
     """
     Generate dynamic AI questions using Gemini with seamless fallback to rule-based questions.
@@ -382,6 +428,7 @@ async def generate_ai_questions(
             wealth_summary=wealth_summary,
             deductions_summary=deductions_summary,
             personal_summary=personal_summary,
+            language=language,
         )
     except Exception as exc:
         logger.warning("Error running AI questions worker in thread: %s", exc)
@@ -398,6 +445,7 @@ async def generate_ai_questions(
         q_id = q["id"]
         seen_ids.add(q_id)
         ans = existing_answers.get(q_id)
+        q["source"] = "gemini"
         q["answer"] = ans
         q["is_answered"] = bool(ans)
         final_questions.append(q)
@@ -424,14 +472,14 @@ def apply_answers_to_profile(
     Parse smart question answers and map them into the profile sections.
     Supports both rule-based keys and dynamic AI question field_hints.
     """
-    # 1. Gross salary answer
+    # 1. Net salary answer (legacy question ID)
     if "q_gross_salary" in answers:
         raw = answers["q_gross_salary"]
         match = re.search(r"([0-9][0-9'., ]*)", raw)
         if match:
             clean = match.group(1).replace("'", "").replace(" ", "").replace(",", "")
             try:
-                income_data["employment_income"] = float(clean)
+                income_data["net_salary"] = float(clean)
             except ValueError:
                 pass
 

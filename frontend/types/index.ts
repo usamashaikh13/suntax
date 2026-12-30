@@ -319,18 +319,15 @@ export enum QuestionCategory {
 
 export interface TaxQuestion {
   id: string;
-  tax_return_id: string;
   category: QuestionCategory;
-  question_text: string;
-  question_text_de: string;
-  field_key: string;
+  question: string;
+  field_hint?: string | null;
+  source?: 'rules' | 'document' | 'gemini';
   answer: string | null;
-  answer_type: 'text' | 'number' | 'boolean' | 'date' | 'select';
   options?: string[];  // For select type
   is_required: boolean;
   is_answered: boolean;
   help_text?: string;
-  created_at: string;
 }
 
 export interface TaxFlag {

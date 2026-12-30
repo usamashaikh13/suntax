@@ -11,6 +11,8 @@ Supports:
 from __future__ import annotations
 
 import logging
+import math
+from collections import Counter
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
@@ -126,6 +128,7 @@ class ExtractionResult:
     classification_confidence: float
     fields: Dict[str, ExtractedFieldDetail]
     provider: str
+    classifier: str = "rules"
     warnings: List[str] = field(default_factory=list)
 
     @property
@@ -148,6 +151,7 @@ class ExtractionResult:
         res["_reviews"] = reviews
         res["_metadata"] = {
             "provider": self.provider,
+            "classifier": self.classifier,
             "document_type": self.document_type,
             "classification_confidence": round(self.classification_confidence, 2),
             "warnings": self.warnings,
@@ -161,6 +165,71 @@ class ExtractionResult:
 
 
 # ── Deterministic Swiss Tax Extractor ─────────────────────────────────────────
+
+# Synthetic examples for forms where the title is cropped or illegible.
+# Keep identifiers, amounts and customer data out of the training corpus.
+_TRAINING_TEXT = {
+    "salary_certificate": (
+        "Arbeitgeber Bruttolohn Nettolohn Sozialabzüge Quellensteuer",
+        "Lohn Beiträge AHV ALV NBUV berufliche Vorsorge Nettolohn",
+        "employeur salaire brut cotisations salaire net",
+        "employer wages payroll deductions net pay",
+    ),
+    "bank_statement": (
+        "Kontosaldo Kontonummer Bank Sollzinsen Habenzinsen",
+        "Kontostand Bank IBAN Zinsabschluss Guthaben",
+        "solde compte intérêts bancaires banque",
+        "account balance bank interest deposits",
+    ),
+    "pillar3a": (
+        "gebundene Selbstvorsorge Vorsorgestiftung Einzahlung Säule 3a",
+        "Vorsorgebeiträge Beiträge Selbstvorsorge Vorsorgevereinbarung",
+        "prévoyance individuelle liée cotisations pilier",
+    ),
+    "donation": (
+        "Spende gemeinnützig Spendenbetrag Organisation",
+        "Zuwendung Spendenbetrag gemeinnützige Stiftung",
+        "don charity donation receipt charitable contribution",
+    ),
+    "securities_statement": (
+        "Depot Wertschriften Dividenden Steuerwert ISIN",
+        "Aktien Ertrag Verrechnungssteuer Wertschriften",
+        "portfolio securities dividends shares",
+    ),
+    "mortgage": ("Hypothek Hypothekarzinsen Schuldzins Liegenschaft",),
+    "insurance": ("Krankenkasse Krankenversicherung Versicherungsprämien Prämienverbilligung",),
+    "medical": ("Arzt Behandlung Krankheitskosten Selbstbehalt Zahnarzt",),
+}
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[^\W\d_]{3,}", text.casefold()))
+
+
+# Binary features prevent repeated headers from dominating the prediction.
+_FEATURE_COUNTS = {
+    kind: Counter(word for example in examples for word in _words(example))
+    for kind, examples in _TRAINING_TEXT.items()
+}
+_VOCABULARY = set().union(*_FEATURE_COUNTS.values())
+
+
+def _predict_type(text: str) -> Optional[Tuple[str, float]]:
+    """Naive Bayes with Laplace smoothing. Abstain on sparse or ambiguous evidence."""
+    words = _words(text) & _VOCABULARY
+    if len(words) < 2:
+        return None
+    scores = {}
+    for kind, counts in _FEATURE_COUNTS.items():
+        total = sum(counts.values()) + len(_VOCABULARY)
+        scores[kind] = sum(math.log((counts[word] + 1) / total) for word in words)
+    best = max(scores, key=scores.get)
+    if len(words & _FEATURE_COUNTS[best].keys()) < 2:
+        return None
+    probability = 1 / sum(math.exp(score - scores[best]) for score in scores.values())
+    if probability < 0.60:
+        return None
+    return best, min(0.85, round(probability, 2))
+
 
 class DocumentExtractor:
     """Classifies Swiss tax documents and extracts typed, verifiable fields."""
@@ -231,8 +300,11 @@ class DocumentExtractor:
     }
 
     def classify_document(self, ocr_result: DocumentOCRResult, filename: str = "") -> Tuple[str, float]:
-        """Classify document type using keywords in filename and extracted text."""
-        haystack = f"{filename}\n{ocr_result.full_text}".lower()
+        kind, confidence, _ = self._classify(ocr_result, filename)
+        return kind, confidence
+
+    def _classify(self, ocr_result: DocumentOCRResult, filename: str) -> Tuple[str, float, str]:
+        haystack = ocr_result.full_text.lower()
 
         strong_hits = {
             doc_type: sum(1 for signal in signals if signal in haystack)
@@ -245,7 +317,11 @@ class DocumentExtractor:
                 return min(haystack.find(signal) for signal in self.STRONG_SIGNALS[doc_type] if signal in haystack)
 
             best_type = min(strong_hits, key=lambda key: (-strong_hits[key], first_position(key)))
-            return best_type, min(0.86 + (strong_hits[best_type] - 1) * 0.04, 0.98)
+            return best_type, min(0.86 + (strong_hits[best_type] - 1) * 0.04, 0.98), "title"
+
+        prediction = _predict_type(haystack)
+        if prediction:
+            return prediction[0], prediction[1], "naive_bayes"
 
         scores: Dict[str, int] = {}
         for doc_type, keywords in self.TYPE_KEYWORDS.items():
@@ -254,12 +330,16 @@ class DocumentExtractor:
                 scores[doc_type] = match_count
 
         if not scores:
-            return "other", 0.30
+            # Filenames are weak evidence and must never override OCR content.
+            for kind, signals in self.STRONG_SIGNALS.items():
+                if any(signal in filename.lower() for signal in signals):
+                    return kind, 0.45, "filename"
+            return "other", 0.30, "unknown"
 
         best_type, count = max(scores.items(), key=lambda item: item[1])
         # Calculate confidence bounded between 0.60 and 0.98
         conf = min(0.60 + (count * 0.10), 0.98)
-        return best_type, conf
+        return best_type, conf, "keywords"
 
     def _find_number_in_pages(
         self,
@@ -1336,51 +1416,6 @@ class DocumentExtractor:
 
     # ── Main Classification & Extraction Pipeline ─────────────────────────────
 
-    def process_document(
-        self,
-        ocr_result: DocumentOCRResult,
-        filename: str = "",
-        expected_tax_year: Optional[int] = None,
-        category_hint: Optional[str] = None,
-    ) -> ExtractionResult:
-        """
-        Classifies document and extracts structured fields.
-        Uses deterministic parsing by default; invokes Gemini only if enabled & needed.
-        """
-        if category_hint and category_hint != "other":
-            doc_type = category_hint
-            conf = 0.95
-        else:
-            doc_type, conf = self.classify_document(ocr_result, filename)
-
-        fields: Dict[str, ExtractedFieldDetail] = {}
-        warnings: List[str] = list(ocr_result.warnings)
-
-        if doc_type == "salary_certificate":
-            fields, extra_warn = self.extract_salary_certificate(ocr_result, expected_tax_year)
-            warnings.extend(extra_warn)
-        elif doc_type == "bank_statement":
-            fields, extra_warn = self.extract_bank_statement(ocr_result, expected_tax_year)
-            warnings.extend(extra_warn)
-        elif doc_type == "securities_statement":
-            fields, extra_warn = self.extract_securities_statement(ocr_result, expected_tax_year)
-            warnings.extend(extra_warn)
-        elif doc_type == "pillar3a":
-            fields, extra_warn = self.extract_pillar3a(ocr_result, expected_tax_year)
-            warnings.extend(extra_warn)
-        elif doc_type == "mortgage":
-            fields, extra_warn = self.extract_mortgage(ocr_result, expected_tax_year)
-            warnings.extend(extra_warn)
-        elif doc_type == "donation":
-            fields, extra_warn = self.extract_donation(ocr_result, expected_tax_year)
-            warnings.extend(extra_warn)
-        elif doc_type == "insurance":
-            fields, extra_warn = self.extract_insurance(ocr_result, expected_tax_year)
-            warnings.extend(extra_warn)
-        elif doc_type == "medical":
-            fields, extra_warn = self.extract_medical(ocr_result, expected_tax_year)
-            warnings.extend(extra_warn)
-
     def _extract_with_gemini(
         self,
         ocr_result: DocumentOCRResult,
@@ -1544,8 +1579,9 @@ Return a JSON object with:
         if category_hint and category_hint != "other":
             doc_type = category_hint
             conf = 0.95
+            classifier = "user_hint"
         else:
-            doc_type, conf = self.classify_document(ocr_result, filename)
+            doc_type, conf, classifier = self._classify(ocr_result, filename)
 
         fields: Dict[str, ExtractedFieldDetail] = {}
         warnings: List[str] = list(ocr_result.warnings)
@@ -1611,6 +1647,7 @@ Return a JSON object with:
             classification_confidence=conf,
             fields=fields,
             provider=provider,
+            classifier=classifier,
             warnings=warnings,
         )
 

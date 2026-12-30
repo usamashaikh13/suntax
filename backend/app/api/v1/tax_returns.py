@@ -54,6 +54,7 @@ from app.services.xml_export_service import generate_ech_xml, validate_ech_xml
 from app.services.smart_questions_service import (
     generate_smart_questions,
     generate_ai_questions,
+    review_prompts,
     apply_answers_to_profile,
 )
 from app.services.tax_optimization_service import compute_tax_opportunities
@@ -616,17 +617,27 @@ async def reopen_tax_return(
 )
 async def get_tax_return_questions(
     tax_return_id: str,
+    preview: bool = False,
+    language: str = Query("en", pattern="^(de|en)$"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> List[TaxQuestion]:
     """Dynamically generate missing-data questions based on profile and document status."""
     tax_return = await _get_owned_tax_return(tax_return_id, current_user, db)
-    profile = await _get_or_create_profile(tax_return, db)
+    if preview:
+        profile = await db.scalar(select(TaxProfile).where(TaxProfile.tax_return_id == str(tax_return.id)))
+        if profile is None:
+            return []
+    else:
+        profile = await _get_or_create_profile(tax_return, db)
     docs = (
         await db.execute(
             select(Document).where(Document.tax_return_id == str(tax_return.id))
         )
     ).scalars().all()
+
+    if preview:
+        docs = [d for d in docs if d.processing_status in ("needs_review", "completed")]
 
     existing_ans = {}
     for q in (profile.tax_questions or []):
@@ -643,7 +654,11 @@ async def get_tax_return_questions(
         canton_code=tax_return.canton_code,
         tax_year=tax_return.tax_year,
         existing_answers=existing_ans,
+        language=language,
     )
+    if preview:
+        prompts = review_prompts(qs, docs, profile.income_data or {}, language)
+        return [TaxQuestion.model_validate(q) for q in prompts]
     profile.tax_questions = qs
     db.add(profile)
     await db.commit()
