@@ -99,26 +99,38 @@ jobs:
     runs-on: ubuntu-latest
     needs: build-images
     environment: production
+    env:
+      SSH_CONFIGURED: ${{ secrets.DEPLOY_HOST != '' && secrets.DEPLOY_USER != '' && secrets.DEPLOY_SSH_KEY != '' }}
+      SLACK_CONFIGURED: ${{ secrets.SLACK_WEBHOOK_URL != '' }}
 
     steps:
+      - name: Check deployment target
+        if: env.SSH_CONFIGURED != 'true'
+        run: echo "No SSH deployment configured. Vercel and Render releases are managed separately."
+
       - name: Checkout code
+        if: env.SSH_CONFIGURED == 'true'
         uses: actions/checkout@v4
 
       - name: Set up SSH agent
+        if: env.SSH_CONFIGURED == 'true'
         uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.DEPLOY_SSH_KEY }}
 
       - name: Add server to known hosts
+        if: env.SSH_CONFIGURED == 'true'
         run: |
           ssh-keyscan -H ${{ secrets.DEPLOY_HOST }} >> ~/.ssh/known_hosts
 
       - name: Copy docker-compose files to server
+        if: env.SSH_CONFIGURED == 'true'
         run: |
           scp docker-compose.yml docker-compose.prod.yml \
             ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:/opt/suntax/
 
       - name: Pull latest images on server
+        if: env.SSH_CONFIGURED == 'true'
         run: |
           ssh ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} << 'ENDSSH'
             cd /opt/suntax
@@ -132,6 +144,7 @@ jobs:
           ENDSSH
 
       - name: Run database migrations
+        if: env.SSH_CONFIGURED == 'true'
         run: |
           ssh ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} << 'ENDSSH'
             cd /opt/suntax
@@ -141,6 +154,7 @@ jobs:
           ENDSSH
 
       - name: Rolling restart services
+        if: env.SSH_CONFIGURED == 'true'
         run: |
           ssh ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} << 'ENDSSH'
             cd /opt/suntax
@@ -152,6 +166,7 @@ jobs:
           ENDSSH
 
       - name: Health check (wait up to 120s)
+        if: env.SSH_CONFIGURED == 'true'
         run: |
           echo "Waiting for health check..."
           for i in $(seq 1 24); do
@@ -168,13 +183,14 @@ jobs:
           exit 1
 
       - name: Clean up old Docker images
+        if: env.SSH_CONFIGURED == 'true'
         run: |
           ssh ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} << 'ENDSSH'
             docker image prune -f --filter "until=48h"
           ENDSSH
 
       - name: Notify on success
-        if: success()
+        if: success() && env.SSH_CONFIGURED == 'true' && env.SLACK_CONFIGURED == 'true'
         uses: slackapi/slack-github-action@v1.26.0
         with:
           payload: |
@@ -185,7 +201,7 @@ jobs:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
 
       - name: Notify on failure
-        if: failure()
+        if: failure() && env.SSH_CONFIGURED == 'true' && env.SLACK_CONFIGURED == 'true'
         uses: slackapi/slack-github-action@v1.26.0
         with:
           payload: |
