@@ -81,6 +81,10 @@ const HUMAN_FIELD_LABELS_DE: Record<string, string> = {
 };
 
 const HUMAN_FIELD_LABELS_EN: Record<string, string> = {
+  employee_name: 'Employee name',
+  account_holder: 'Account holder',
+  donor_name: 'Donor name',
+  ahv_number: 'AHV number',
   employer_name: 'Employer / Company Name',
   gross_salary: 'Gross Salary (Box 8)',
   net_salary: 'Net Salary (Box 11)',

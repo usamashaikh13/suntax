@@ -56,6 +56,12 @@ def test_swiss_lohnausweis_box_extraction():
     11. Nettolohn: 101'405.00
     13.1 Reisekosten / Spesen: 2'400.00
     """
+    ocr = DocumentOCRResult(
+        full_text=lohnausweis_sample, pages=[PageOCRResult(1, lohnausweis_sample)],
+        page_count=1, is_empty=False, ocr_engine="test",
+    )
+    result = document_extractor.process_document(ocr, "sample.pdf", 2025, "salary_certificate")
+    assert result.fields["employee_name"].value == "Marc Schneider"
     doc_type, conf, extracted, conf_dict = _local_extract(lohnausweis_sample, "Lohnausweis_2025_Schneider.pdf")
     
     assert doc_type == "salary_certificate"
@@ -109,6 +115,12 @@ def test_bank_statement_with_withholding_tax():
     35% Verrechnungssteuer (VSt): -CHF 147.00
     Habenzins netto: CHF 273.00
     """
+    ocr = DocumentOCRResult(
+        full_text=bank_statement_sample, pages=[PageOCRResult(1, bank_statement_sample)],
+        page_count=1, is_empty=False, ocr_engine="test",
+    )
+    result = document_extractor.process_document(ocr, "sample.pdf", 2025, "bank_statement")
+    assert result.fields["account_holder"].value == "Marc Schneider"
     doc_type, conf, extracted, _ = _local_extract(bank_statement_sample, "ZKB_Kontoauszug_2025.pdf")
     assert doc_type == "bank_statement"
     assert extracted.get("balance") == 42350.80

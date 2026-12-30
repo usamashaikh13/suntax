@@ -384,6 +384,25 @@ class DocumentExtractor:
 
         return None, 1, "", 0.0
 
+    def _extract_person_name(
+        self, pages: List[PageOCRResult], field: str, labels: Tuple[str, ...],
+    ) -> Dict[str, ExtractedFieldDetail]:
+        """Read only explicitly labelled personal names, excluding addresses and institutions."""
+        name, page, source, confidence = self._find_text_in_pages(labels, pages)
+        if not name:
+            return {}
+        name = name.split(",", 1)[0].strip()
+        if len(name.split()) < 2 or not re.fullmatch(r"[^\W\d_](?:[^\W\d_]|[ .’'-])*", name):
+            return {}
+        if re.search(r"\b(AG|GmbH|SA|Bank|Adresse|Name|Vorname|Strasse|Straße|Arbeitgeber)\b", name, re.I):
+            return {}
+        return {field: ExtractedFieldDetail(
+            field_name=field, value=name, raw_value=name, source_page=page,
+            source_text=source, confidence=confidence,
+            confidence_level="high" if confidence > 0.85 else "medium",
+            extraction_method="deterministic_ocr",
+        )}
+
     def _find_ahv_number(self, pages: List[PageOCRResult]) -> Tuple[Optional[str], int, str, float]:
         """Extract Swiss AHV/AVS number in standard format: 756.xxxx.xxxx.xx or 756xxxxxxxxxx."""
         ahv_pattern = re.compile(r"\b(756[.\s]?[0-9]{4}[.\s]?[0-9]{4}[.\s]?[0-9]{2})\b")
@@ -620,6 +639,11 @@ class DocumentExtractor:
                 extraction_method="deterministic_ocr",
             )
 
+        fields.update(self._extract_person_name(
+            pages, "employee_name", ("Name und Adresse des Arbeitnehmers", "Name der Arbeitnehmerin",
+                                     "Arbeitnehmer", "Arbeitnehmerin", "Mitarbeiter", "Nom du salarié", "Employee"),
+        ))
+
         # Employer name
         employer, pg_em, src_em, conf_em = self._find_text_in_pages(
             ("arbeitgeber", "employeur", "datore di lavoro", "employer"),
@@ -795,6 +819,11 @@ class DocumentExtractor:
                 confidence_level="high",
                 extraction_method="deterministic_ocr",
             )
+
+        fields.update(self._extract_person_name(
+            pages, "account_holder", ("Kontoinhaber", "Kontoinhaberin", "Titulaire du compte",
+                                      "Intestatario", "Account holder"),
+        ))
 
         # Bank Name
         bank, pg_bn, src_bn, conf_bn = self._find_text_in_pages(
