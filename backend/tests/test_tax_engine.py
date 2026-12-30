@@ -613,3 +613,26 @@ class TestMilestone2Requirements:
         assert result.cantonal_deduction_chf == 0
 
 
+
+
+@pytest.mark.parametrize("year", [2025, 2026])
+@pytest.mark.parametrize("remainder, expected", [(1811, 1000), (999, 0), (2000, 2000)])
+def test_zurich_wealth_assessment_and_explanation_punctuation(year, remainder, expected):
+    rules = _load_ruleset("ZH", year)
+    class Profile:
+        personal_data = {"marital_status": "single"}
+        income_data = {"net_salary": 62055}
+        wealth_data = {"bank_accounts": [{"balance": int(rules.wealth_social_deduction_per_taxpayer) + remainder}]}
+        deductions_data = {"donations": 200}
+        liabilities_data = {}
+
+    class Return:
+        canton_code = "ZH"
+        municipality_code = "261"
+        tax_year = year
+
+    result = TaxCalculationEngine(rules).calculate(Profile(), Return())
+    assert result.taxable_wealth == expected
+    explanations = [item["explanation"] for item in result.canton_deductions_list]
+    assert any("(CHF 62'055), Min. CHF" in text and ", Max." in text for text in explanations)
+    assert any("Mindestbetrag CHF 100, max. 20%" in text for text in explanations)

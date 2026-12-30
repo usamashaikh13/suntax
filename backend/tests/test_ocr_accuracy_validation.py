@@ -160,3 +160,11 @@ def test_pillar_3a_certificate():
     doc_type, conf, extracted, _ = _local_extract(p3a_sample, "VIAC_Saeule3a_2025.pdf")
     assert doc_type == "pillar3a"
     assert extracted.get("contribution_amount") == 7258.0
+
+    ocr = DocumentOCRResult(
+        full_text=p3a_sample, pages=[PageOCRResult(1, p3a_sample)],
+        page_count=1, is_empty=False, ocr_engine="test",
+    )
+    fields = document_extractor.process_document(ocr, "3a.pdf", 2025, "pillar3a").fields
+    assert fields["account_holder"].value == "Marc Schneider"
+    assert fields["ahv_number"].value == "756.9284.1029.44"

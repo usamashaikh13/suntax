@@ -389,9 +389,14 @@ class DocumentExtractor:
         ahv_pattern = re.compile(r"\b(756[.\s]?[0-9]{4}[.\s]?[0-9]{4}[.\s]?[0-9]{2})\b")
         for page in pages:
             lines = page.raw_lines or page.text.splitlines()
-            for line in lines:
+            for index, line in enumerate(lines):
                 m = ahv_pattern.search(line)
                 if m:
+                    # Form 21 includes both the old and current insurance number.
+                    if "alte ahv" in " ".join(lines[max(0, index - 2):index + 1]).lower():
+                        following = " ".join(lines[index + 1:index + 4])
+                        if "neue ahv" in following.lower() and (new := ahv_pattern.search(following)):
+                            return re.sub(r"\s", "", new.group(1)), page.page_number, following, 0.98
                     raw = m.group(1)
                     clean = re.sub(r"[\s]", "", raw)
                     return clean, page.page_number, line.strip(), 0.98
@@ -1012,10 +1017,13 @@ class DocumentExtractor:
         for page in pages:
             lines = page.raw_lines or page.text.splitlines()
             for idx, line in enumerate(lines):
-                if re.search(r"name,\s*vorname|nom,\s*pr[eé]nom|nome,\s*cognome", line, re.I):
+                if re.search(r"name,\s*vorname|nom,\s*pr[eé]nom|nome,\s*cognome|vorsorgenehmer|versicherte person", line, re.I):
                     if idx + 1 < len(lines):
                         cand = lines[idx + 1].strip()
-                        if cand and not any(w in cand.lower() for w in ("adresse", "ahv", "strasse", "756.")):
+                        # Form 21 places the institution and the insured person side by side.
+                        if "vorsorge" in line.lower() and "," in cand:
+                            cand = re.split(r"\b\d{4}\s+\S+\s+", cand)[-1]
+                        if len(cand.split()) >= 2 and not any(w in cand.lower() for w in ("adresse", "ahv", "strasse", "756.")):
                             holder = cand
                             pg_h = page.page_number
                             src_h = f"{line} -> {cand}"

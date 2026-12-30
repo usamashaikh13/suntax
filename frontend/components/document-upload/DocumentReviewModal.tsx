@@ -49,6 +49,7 @@ const HUMAN_FIELD_LABELS_DE: Record<string, string> = {
   tax_year: 'Steuerjahr',
   donor_name: 'Name der spendenden Person',
   account_holder: 'Kontoinhaberin / Kontoinhaber',
+  employee_name: 'Name der angestellten Person',
   interest_debt: 'Sollzinsen',
   ahv_number: 'AHV-Nummer',
   pension_bvg: 'Berufliche Vorsorge / BVG (Ziffer 10)',
@@ -131,6 +132,24 @@ const CATEGORY_NAMES_DE: Record<string, string> = {
   tax_assessment: 'Veranlagungsverfügung',
   other: 'Sonstige Belege',
 };
+
+function hasIdentityMismatch(personal: Record<string, unknown>, name: unknown, ahv: unknown): boolean {
+  const normalize = (value: unknown) => String(value ?? '').normalize('NFKC')
+    .toLowerCase().split(/[\s,]+/).filter(Boolean).sort().join(' ');
+  const digits = (value: unknown) => String(value ?? '').replace(/\D/g, '');
+  const documentName = normalize(name);
+  const documentId = digits(ahv);
+  const people = ['', 'spouse_'].map(prefix => ({
+    name: normalize([personal[prefix + 'first_name'], personal[prefix + 'last_name']].join(' '))
+      || normalize(personal[prefix + 'name']),
+    id: digits(personal[prefix + 'ahv_number'] || personal[prefix + 'vn']),
+  })).filter(person => person.name || person.id);
+  if (!people.length) return false;
+  return !people.some(person =>
+    (!documentName || !person.name || person.name === documentName) &&
+    (!documentId || !person.id || person.id === documentId)
+  );
+}
 
 const CATEGORY_NAMES_EN: Record<string, string> = {
   salary_certificate: 'Salary Certificate',
@@ -261,6 +280,23 @@ export function DocumentReviewModal({
   const missingReturn = returns && !doc?.tax_return_id && !matching.length && !target;
   const yearMessage = year ? (isGerman ? `Bitte zuerst eine Steuererklärung für ${year} erstellen.` : `Create a tax return for ${year} first.`)
     : (isGerman ? 'Bitte zuerst eine Steuererklärung erstellen.' : 'Create a tax return first.');
+  const [identity, setIdentity] = useState<{ id: string; personal: Record<string, unknown> } | null>(null);
+  const profileId = target?.id;
+  useEffect(() => {
+    setIdentity(null);
+    if (!isOpen || !profileId) return;
+    setLoadFailed(false);
+    let active = true;
+    api.taxProfile.get(profileId).then(profile => {
+      if (active) setIdentity({ id: profileId, personal: profile.personal_data ?? {} });
+    }).catch(() => { if (active) setLoadFailed(true); });
+    return () => { active = false; };
+  }, [isOpen, profileId, documentId]);
+
+  const profile = identity?.id === profileId ? identity?.personal : undefined;
+  const fieldValue = (key: string) => fields.find(f => f.fieldName === key && f.status !== 'rejected')?.currentValue;
+  const name = fieldValue('employee_name') || fieldValue('account_holder') || fieldValue('donor_name');
+  const warning = profile && hasIdentityMismatch(profile, name, fieldValue('ahv_number'));
   const transferError = loadFailed ? (isGerman ? 'Steuererklärungen konnten nicht geladen werden.' : 'Could not load tax returns.')
     : mismatch ? (isGerman ? `Dieser Beleg ist für ${year}, deine Erklärung ist für ${target.tax_year}. Bitte prüfen.` : `This document is for ${year}, your return is for ${target.tax_year}. Please check.`)
     : missingReturn ? yearMessage : '';
@@ -336,6 +372,10 @@ export function DocumentReviewModal({
         title: isGerman ? 'Bitte bestätige zuerst die Felder.' : 'Please confirm the fields first.',
         variant: 'destructive',
       });
+      return;
+    }
+    if (andApply && target && !profile && !transferError) {
+      toast({ title: isGerman ? 'Steuerprofil wird geladen. Bitte kurz warten.' : 'Loading the tax profile. Please wait.' });
       return;
     }
     if (andApply && (!target || transferError)) {
@@ -494,11 +534,11 @@ export function DocumentReviewModal({
             </label>
           )}
           {transferError && <p role="alert" className="mt-3 rounded-xl bg-orange-50 p-3 text-sm text-orange-900">{transferError}</p>}
-          {doc?.extracted_data?._profile_identity_mismatch === true && (
+          {warning && (
             <p role="alert" className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
               {isGerman
-                ? 'Die AHV-Nummer auf diesem Dokument stimmt mit keiner AHV-Nummer im Steuerprofil überein. Prüfe vor der Übernahme, zu wem der Beleg gehört.'
-                : 'The AHV number on this document does not match an AHV number on the tax profile. Check who the document belongs to before applying it.'}
+                ? 'Name oder AHV-Nummer auf diesem Beleg stimmen nicht mit dem Steuerprofil überein. Bitte prüfe vor der Übernahme, zu wem der Beleg gehört.'
+                : 'The name or AHV number on this document does not match the tax profile. Check who the document belongs to before applying it.'}
             </p>
           )}
           {hasOcrFailed && (

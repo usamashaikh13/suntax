@@ -52,6 +52,7 @@ const apiClient: AxiosInstance = axios.create({
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const token = getAccessToken();
+    if (config.method === 'get') config.timeout = Math.max(config.timeout ?? 0, 90_000);
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -84,10 +85,26 @@ apiClient.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config as AxiosRequestConfig & {
       _retry?: boolean;
+      _retriedRead?: boolean;
     };
+
+    if (!originalRequest || axios.isCancel(error)) return Promise.reject(error);
+    const transient = !error.response || [502, 503, 504].includes(error.response.status);
+    if (transient && originalRequest.method === 'get' && !originalRequest._retriedRead) {
+      originalRequest._retriedRead = true;
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      return apiClient(originalRequest);
+    }
 
     const isSignInRequest = originalRequest?.url?.startsWith('/auth/login');
     if (error.response?.status === 401 && !isSignInRequest && !originalRequest._retry) {
+      // A parallel request can return its 401 after the first refresh finished.
+      const currentToken = getAccessToken();
+      if (currentToken && originalRequest.headers?.Authorization !== 'Bearer ' + currentToken) {
+        originalRequest._retry = true;
+        return apiClient(originalRequest);
+      }
+      originalRequest._retry = true;
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject });
@@ -99,7 +116,6 @@ apiClient.interceptors.response.use(
         });
       }
 
-      originalRequest._retry = true;
       isRefreshing = true;
 
       const refreshToken = getRefreshToken();
@@ -118,6 +134,7 @@ apiClient.interceptors.response.use(
         const response = await axios.post<{ access_token: string; refresh_token: string }>(
           `${BASE_URL}/auth/refresh`,
           { refresh_token: refreshToken },
+          { timeout: 90_000 },
         );
         const { access_token, refresh_token } = response.data;
         setTokens(access_token, refresh_token);
@@ -128,10 +145,10 @@ apiClient.interceptors.response.use(
         }
         return apiClient(originalRequest);
       } catch (refreshError) {
-        clearTokens();
         processQueue(refreshError);
-        if (typeof window !== 'undefined') {
-          window.location.href = '/login';
+        if (axios.isAxiosError(refreshError) && [400, 401, 403, 422].includes(refreshError.response?.status ?? 0)) {
+          clearTokens();
+          if (typeof window !== 'undefined') window.location.replace('/login');
         }
         return Promise.reject(refreshError);
       } finally {

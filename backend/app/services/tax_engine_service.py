@@ -18,6 +18,7 @@ Design principles:
 from __future__ import annotations
 
 import json
+import re
 import logging
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -1449,7 +1450,11 @@ class TaxCalculationEngine:
                 canton=rules.canton_code,
             )
 
-        taxable_wealth = max(_chf(net_wealth - wealth_social_ded), _ZERO)
+        taxable_wealth = max(net_wealth - wealth_social_ded, _ZERO)
+        if rules.canton_code == "ZH":
+            # Apply the assessment increment before looking up the tariff.
+            taxable_wealth = (taxable_wealth // Decimal("1000")) * Decimal("1000")
+        taxable_wealth = _chf(taxable_wealth)
         _line(
             "Taxable Wealth",
             taxable_wealth,
@@ -2530,7 +2535,7 @@ class TaxCalculationEngine:
         }
         for item in items:
             if "explanation" in item:
-                item["explanation"] = item["explanation"].replace(",", "'")
+                item["explanation"] = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "'", item["explanation"])
         active_items = [item for item in items if item["amount"] > _ZERO or item["code"] in claimed_codes]
         total_ded = sum((it["amount"] for it in active_items), _ZERO)
         return total_ded, active_items, dmap

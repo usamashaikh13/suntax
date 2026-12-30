@@ -4,7 +4,7 @@ import type { NextRequest } from 'next/server'
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
   const accessToken = request.cookies.get('suntax_access_token')?.value
-  const isAuthenticated = Boolean(accessToken)
+  const isAuthenticated = Boolean(accessToken || request.cookies.get('suntax_refresh_token')?.value)
 
   const protectedPaths = ['/dashboard', '/tax-returns', '/documents', '/profile']
   const authPaths = ['/login', '/register']
